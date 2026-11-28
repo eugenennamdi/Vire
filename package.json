@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @vire/web dev",
+    "start": "pnpm --filter @vire/web start",
     "build": "pnpm --filter @vire/shared build && pnpm --filter @vire/celo-infra build && pnpm --filter @vire/textile build && pnpm --filter @vire/agent build && pnpm --filter @vire/web build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
