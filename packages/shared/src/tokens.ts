@@ -202,6 +202,7 @@ export const CELO_CONTRACTS = {
   PERMIT2: getAddress("0x000000000022D473030F116dDEE9F6B43aC78BA3"),
   ERC8004_IDENTITY_REGISTRY: getAddress("0x8004A169FB4a3325136EB29fA0ceB6D2e539a432"),
   ERC8004_REPUTATION_REGISTRY: getAddress("0x8004BAa17C55a88189AE136b182e5fdA19dE9b63"),
+  SELF_AGENT_ID_REGISTRY: getAddress("0xaC3DF9ABf80d0F5c020C06B04Cced27763355944"),
 } as const;
 
 /** Strict allowlist for Textile FX spender approvals and swap target verification. */

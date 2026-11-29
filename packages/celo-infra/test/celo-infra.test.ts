@@ -1,13 +1,18 @@
+import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it, vi } from "vitest";
 import { CELO_CONTRACTS, CELO_TOKENS, DEFAULT_ATTRIBUTION_CODE } from "@vire/shared";
 import {
   appendAttributionSuffixSafe,
   buildAgentCardManifest,
   buildGiveFeedbackCall,
+  buildSelfRegistrationLink,
   CeloBuyClient,
+  computeSelfAgentKey,
+  computeSelfRegistrationChallenge,
   decodeAttributionSuffix,
   parseX402PaymentResponseHeader,
   resolveSafeFeeCurrency,
+  SELF_AGENT_CONFIG,
 } from "../src/index.js";
 
 describe("packages/celo-infra security & protocol guards", () => {
@@ -153,5 +158,50 @@ describe("packages/celo-infra security & protocol guards", () => {
     expect(callCount).toBe(2);
     expect(selectedAsset?.toLowerCase()).toBe(CELO_TOKENS.USDT.address.toLowerCase());
     expect(res.receipt.paymentTxHash).toBe("0x9999");
+  });
+
+  it("builds valid wallet-free Self Agent ID challenge & QR payload without leaking private key", async () => {
+    const testPk = "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as const;
+    const account = privateKeyToAccount(testPk);
+    const key = computeSelfAgentKey(account.address);
+    expect(key).toHaveLength(66);
+    expect(key.endsWith(account.address.slice(2).toLowerCase())).toBe(true);
+
+    const challenge = computeSelfRegistrationChallenge(account.address, 0n);
+    expect(challenge).toMatch(/^0x[0-9a-f]{64}$/);
+
+    const reg = await buildSelfRegistrationLink({
+      account,
+      nonce: 0n,
+      now: new Date("2026-11-29T08:00:00.000Z"),
+    });
+    expect(reg.url.startsWith(`${SELF_AGENT_CONFIG.appUrl}/cli/register?payload=`)).toBe(true);
+    expect(reg.url).not.toContain(testPk.slice(2));
+
+    const b64 = reg.url.split("payload=")[1]!;
+    const decoded = JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as {
+      mode: string;
+      chainId: number;
+      registryAddress: string;
+      userDefinedData: string;
+    };
+    expect(decoded.mode).toBe("wallet-free");
+    expect(decoded.chainId).toBe(42220);
+    expect(decoded.registryAddress).toBe(CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY);
+    // W(1) + configIndex(1) + agentAddr(40) + zeroGuardian(40) + r(64) + s(64) + v(2) = 212 chars
+    expect(decoded.userDefinedData).toHaveLength(212);
+    expect(decoded.userDefinedData.startsWith("W1")).toBe(true);
+
+    const card = buildAgentCardManifest({
+      appUrl: "https://usevire.xyz",
+      agentId: 10116n,
+      selfAgentId: 240n,
+    });
+    expect(card.supportedTrust).toContain("self-agent-id");
+    expect(card.registrations).toHaveLength(2);
+    expect(card.registrations?.[1]).toEqual({
+      agentId: 240,
+      agentRegistry: `eip155:42220:${CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY}`,
+    });
   });
 });

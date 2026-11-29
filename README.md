@@ -90,6 +90,7 @@ All contracts and token decimals are read from `@vire/shared` and verified live 
 | **Textile VaultOrderExecutor** | `0x01b006d5c687bde182aa36F542f1f014144742e2` | — | Allowlisted Textile FX v2 operator vault executor |
 | **ERC-8004 Identity Registry** | `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` | — | Onchain agent identity NFT (`Agent #10116`, [Registration Tx](https://celoscan.io/tx/0x27bbf093c2ce4348e2322088b73ecc9fcd8bcae69ddfeecb3f7c7ccfbc7da704)) |
 | **ERC-8004 Reputation Registry** | `0x8004BAa17C55a88189AE136b182e5fdA19dE9b63` | — | Verifiable recipient settlement ratings (`tag: settlement`) |
+| **Self Agent ID Registry** | `0xaC3DF9ABf80d0F5c020C06B04Cced27763355944` | — | Verified human-backed proof-of-personhood (`Self Agent #239`, passport strength, [Celoscan NFT](https://celoscan.io/nft/0xaC3DF9ABf80d0F5c020C06B04Cced27763355944/239) · [Self Proof API](https://agent-api.self.xyz/api/agent/info/42220/239)) |
 
 ---
 
@@ -130,7 +131,8 @@ vire/
 
 **Production App**: https://usevire.xyz  
 **Public Settlement Ledger**: https://usevire.xyz/ledger  
-**ERC-8004 Agent `#10116`**: [Manifest JSON (`/api/agent-card.json`)](https://usevire.xyz/api/agent-card.json) · [`/.well-known/agent-card.json`](https://usevire.xyz/.well-known/agent-card.json) · [Onchain Registration](https://celoscan.io/tx/0x27bbf093c2ce4348e2322088b73ecc9fcd8bcae69ddfeecb3f7c7ccfbc7da704)
+**ERC-8004 Agent `#10116`**: [Manifest JSON (`/api/agent-card.json`)](https://usevire.xyz/api/agent-card.json) · [`/.well-known/agent-card.json`](https://usevire.xyz/.well-known/agent-card.json) · [Onchain Registration](https://celoscan.io/tx/0x27bbf093c2ce4348e2322088b73ecc9fcd8bcae69ddfeecb3f7c7ccfbc7da704)  
+**Self Agent ID `#239`** (passport strength, human-backed): [Celoscan NFT](https://celoscan.io/nft/0xaC3DF9ABf80d0F5c020C06B04Cced27763355944/239) · [Self Proof API](https://agent-api.self.xyz/api/agent/info/42220/239)
 
 > **Public Agent Discovery**: `/api/agent-card.json`, `/.well-known/agent-card.json`, `/api/ledger`, and `/api/campaigns` are publicly readable (`GET`, `CORS: *`, no API key or auth header required):
 > ```bash

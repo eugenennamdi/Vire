@@ -6,6 +6,7 @@ import {
   decodeAttributionSuffix,
   getAgentIdentity,
   getReputationSummary,
+  getSelfAgentIdentity,
   verifyAttributionTx,
 } from "@vire/celo-infra";
 import {
@@ -256,6 +257,22 @@ async function main() {
         "PASS",
         `clients=${summary.clientCount}, count=${summary.feedbackCount}, avg=${summary.averageScore ?? "n/a"}`
       );
+      const selfStatus = await getSelfAgentIdentity({ publicClient, agentAddress: identity.owner });
+      if (selfStatus.isVerified && selfStatus.agentId > 0n) {
+        record(
+          "erc8004",
+          `Self Agent ID #${selfStatus.agentId.toString()}`,
+          "PASS",
+          `verified human-backed agent (${identity.owner}) on ${CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY}`
+        );
+      } else {
+        record(
+          "erc8004",
+          "Self Agent ID",
+          "WARN",
+          "Not verified yet. Register once via `pnpm register-self-agent`."
+        );
+      }
     } catch (err) {
       record("erc8004", `Agent #${rawAgentId}`, "FAIL", err instanceof Error ? err.message : String(err));
     }

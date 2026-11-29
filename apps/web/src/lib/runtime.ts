@@ -114,6 +114,13 @@ export function getAgentIdBigInt(): bigint | null {
   return val > 0n ? val : null;
 }
 
+export function getSelfAgentIdBigInt(): bigint | null {
+  const raw = process.env.VIRE_SELF_AGENT_ID?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const val = BigInt(raw);
+  return val > 0n ? val : null;
+}
+
 export function getAgentAddress(): Address | null {
   const pk = process.env.VIRE_AGENT_PRIVATE_KEY?.trim();
   if (!pk || !/^0x[0-9a-fA-F]{64}$/.test(pk)) return null;

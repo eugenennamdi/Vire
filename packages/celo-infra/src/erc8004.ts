@@ -132,8 +132,10 @@ export function buildAgentCardManifest(params: {
   appUrl: string;
   vaultAddress?: string;
   agentId?: number | bigint;
+  selfAgentId?: number | bigint;
 }): AgentRegistrationManifest {
   const base = params.appUrl.replace(/\/+$/, "");
+  const hasSelfId = params.selfAgentId !== undefined && Number(params.selfAgentId) > 0;
   const manifest: AgentRegistrationManifest = {
     type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
     name: "Vire — Autonomous Proof-of-Work & Multi-Corridor FX Settlement Agent",
@@ -148,7 +150,7 @@ export function buildAgentCardManifest(params: {
     ],
     x402Support: true,
     active: true,
-    supportedTrust: ["reputation"],
+    supportedTrust: hasSelfId ? ["reputation", "self-agent-id"] : ["reputation"],
     vire: {
       chainId: CELO_MAINNET_CHAIN_ID,
       vaultAddress: params.vaultAddress || null,
@@ -157,13 +159,21 @@ export function buildAgentCardManifest(params: {
     },
   };
 
+  const registrations: Array<{ agentId: number; agentRegistry: string }> = [];
   if (params.agentId !== undefined && Number(params.agentId) > 0) {
-    manifest.registrations = [
-      {
-        agentId: Number(params.agentId),
-        agentRegistry: `eip155:${CELO_MAINNET_CHAIN_ID}:${CELO_CONTRACTS.ERC8004_IDENTITY_REGISTRY}`,
-      },
-    ];
+    registrations.push({
+      agentId: Number(params.agentId),
+      agentRegistry: `eip155:${CELO_MAINNET_CHAIN_ID}:${CELO_CONTRACTS.ERC8004_IDENTITY_REGISTRY}`,
+    });
+  }
+  if (hasSelfId) {
+    registrations.push({
+      agentId: Number(params.selfAgentId),
+      agentRegistry: `eip155:${CELO_MAINNET_CHAIN_ID}:${CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY}`,
+    });
+  }
+  if (registrations.length > 0) {
+    manifest.registrations = registrations;
   }
 
   return manifest;

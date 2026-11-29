@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
         source: "/.well-known/agent-card.json",
         destination: "/api/agent-card.json",
       },
+      {
+        source: "/.well-known/agent-registration.json",
+        destination: "/api/agent-card.json",
+      },
     ];
   },
   async headers() {

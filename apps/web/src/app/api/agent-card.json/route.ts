@@ -1,6 +1,6 @@
 import { buildAgentCardManifest } from "@vire/celo-infra";
 import { NextResponse } from "next/server";
-import { getAgentIdBigInt, getAppUrl, getVaultAddress } from "@/lib/runtime";
+import { getAgentIdBigInt, getAppUrl, getSelfAgentIdBigInt, getVaultAddress } from "@/lib/runtime";
 
 export const revalidate = 300;
 
@@ -15,6 +15,7 @@ export async function GET() {
     appUrl: getAppUrl(),
     vaultAddress: getVaultAddress() ?? undefined,
     agentId: getAgentIdBigInt() ?? undefined,
+    selfAgentId: getSelfAgentIdBigInt() ?? undefined,
   });
 
   return NextResponse.json(manifest, { headers: PUBLIC_HEADERS });
