@@ -469,4 +469,71 @@ describe("packages/textile RFQ v2 engine", () => {
     expect(approvalCalls).toEqual([CELO_TOKENS.USDT.address]);
     expect(swapCalls).toEqual([CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR]);
   });
+
+  it("retries /rfq/preview once on transient 5xx or maker-refresh blips but fails fast on HTTP 400", async () => {
+    // 1. Transient 502 -> recovers on retry #2
+    let calls502 = 0;
+    const client502 = new TextileClient({
+      previewRetryDelayMs: 0,
+      fetchImpl: vi.fn(async () => {
+        calls502 += 1;
+        if (calls502 === 1) {
+          return new Response(JSON.stringify({ error: { message: "Bad Gateway" } }), { status: 502 });
+        }
+        return new Response(
+          JSON.stringify({ data: { status: "preview", buyAmount: "7000000000000000000", takerPays: "1240803" } }),
+          { status: 200 }
+        );
+      }),
+    });
+    const recovered502 = await client502.previewExactOutput({
+      buyToken: CELO_TOKENS.wBRL.address,
+      buyAmountAtomic: "7000000000000000000",
+    });
+    expect(calls502).toBe(2);
+    expect(recovered502.status).toBe("preview");
+    expect(recovered502.takerPays).toBe("1240803");
+
+    // 2. Momentary no_makers_online -> recovers on retry #2
+    let callsNoMaker = 0;
+    const clientNoMaker = new TextileClient({
+      previewRetryDelayMs: 0,
+      fetchImpl: vi.fn(async () => {
+        callsNoMaker += 1;
+        if (callsNoMaker === 1) {
+          return new Response(
+            JSON.stringify({ data: { status: "no_quote", reason: "no_makers_online" } }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({ data: { status: "preview", buyAmount: "7000000000000000000", takerPays: "1240803" } }),
+          { status: 200 }
+        );
+      }),
+    });
+    const recoveredNoMaker = await clientNoMaker.previewExactOutput({
+      buyToken: CELO_TOKENS.wBRL.address,
+      buyAmountAtomic: "7000000000000000000",
+    });
+    expect(callsNoMaker).toBe(2);
+    expect(recoveredNoMaker.status).toBe("preview");
+
+    // 3. HTTP 400 validation error -> fails fast without retrying
+    let calls400 = 0;
+    const client400 = new TextileClient({
+      previewRetryDelayMs: 0,
+      fetchImpl: vi.fn(async () => {
+        calls400 += 1;
+        return new Response(JSON.stringify({ error: { message: "Invalid buyAmount" } }), { status: 400 });
+      }),
+    });
+    await expect(
+      client400.previewExactOutput({
+        buyToken: CELO_TOKENS.wBRL.address,
+        buyAmountAtomic: "0",
+      })
+    ).rejects.toThrow(/Invalid buyAmount/i);
+    expect(calls400).toBe(1);
+  });
 });

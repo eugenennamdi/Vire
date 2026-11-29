@@ -82,6 +82,8 @@ export interface TextileClientConfig {
   maxConcurrentRfqs?: number;
   /** Retry backoff schedule when Textile's RPC node briefly lags behind a newly mined funding transfer. */
   insufficientFundsRetryDelaysMs?: readonly number[];
+  /** Delay before 1-retry recovery on a transient /rfq/preview blip (default 600ms). */
+  previewRetryDelayMs?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -104,6 +106,7 @@ export class TextileClient {
   private readonly builderCodes: string[];
   private readonly firmRequestTimeoutMs: number;
   private readonly insufficientFundsRetryDelaysMs: readonly number[];
+  private readonly previewRetryDelayMs: number;
   private readonly limiter: ConcurrencyLimiter;
   private readonly takerProofs: TakerProofManager;
   private readonly fetchFn: typeof fetch;
@@ -127,6 +130,7 @@ export class TextileClient {
     this.firmRequestTimeoutMs = requestedTimeout;
     this.insufficientFundsRetryDelaysMs =
       config.insufficientFundsRetryDelaysMs ?? DEFAULT_INSUFFICIENT_FUNDS_RETRY_DELAYS_MS;
+    this.previewRetryDelayMs = config.previewRetryDelayMs ?? 600;
     this.limiter = new ConcurrencyLimiter(Math.min(config.maxConcurrentRfqs ?? 4, 4));
     this.takerProofs = new TakerProofManager();
     this.fetchFn = config.fetchImpl ?? fetch;
@@ -207,6 +211,35 @@ export class TextileClient {
     return envelope.data;
   }
 
+  private async requestPreview(body: CreateRfqRequest): Promise<RfqPreviewData> {
+    const attemptOnce = async () => {
+      const envelope = await this.requestJson<RfqPreviewEnvelope>("/rfq/preview", {
+        method: "POST",
+        body,
+        timeoutMs: 20_000,
+      });
+      return envelope.data;
+    };
+
+    try {
+      const first = await attemptOnce();
+      if (first.status !== "no_quote") return first;
+      await sleep(this.previewRetryDelayMs);
+      return await attemptOnce().catch(() => first);
+    } catch (err) {
+      if (
+        err instanceof TextileApiError &&
+        err.statusCode >= 400 &&
+        err.statusCode < 500 &&
+        err.statusCode !== 429
+      ) {
+        throw err;
+      }
+      await sleep(this.previewRetryDelayMs);
+      return await attemptOnce();
+    }
+  }
+
   /**
    * Free indicative exact-output quote preview (does NOT reserve maker inventory or consume an RFQ slot).
    */
@@ -225,12 +258,7 @@ export class TextileClient {
       ...(params.taker ? { taker: params.taker } : {}),
     };
 
-    const envelope = await this.requestJson<RfqPreviewEnvelope>("/rfq/preview", {
-      method: "POST",
-      body,
-      timeoutMs: 20_000,
-    });
-    return envelope.data;
+    return this.requestPreview(body);
   }
 
   /**
@@ -252,12 +280,7 @@ export class TextileClient {
       ...(params.taker ? { taker: params.taker } : {}),
     };
 
-    const envelope = await this.requestJson<RfqPreviewEnvelope>("/rfq/preview", {
-      method: "POST",
-      body,
-      timeoutMs: 20_000,
-    });
-    return envelope.data;
+    return this.requestPreview(body);
   }
 
   private async executeFirmRequest(params: {
