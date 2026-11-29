@@ -135,6 +135,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   const attributionCode = process.env.VIRE_ATTRIBUTION_CODE || DEFAULT_ATTRIBUTION_CODE;
   const vaultAddress = process.env.VIRE_VAULT_ADDRESS?.trim();
   const agentId = process.env.VIRE_AGENT_ID?.trim();
+  const selfAgentId = process.env.VIRE_SELF_AGENT_ID?.trim();
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -220,6 +221,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                       >
                         agent-card.json <ArrowUpRight className="h-3 w-3" />
                       </Link>
+                      <Link
+                        href="/llms.txt"
+                        className="inline-flex items-center gap-1 py-0.5 transition-colors hover:text-[#0A0A0C]"
+                      >
+                        llms.txt <ArrowUpRight className="h-3 w-3" />
+                      </Link>
                     </div>
                   </div>
 
@@ -298,6 +305,18 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                           ERC-8004{agentId ? ` #${agentId}` : ""} <ArrowUpRight className="h-3 w-3" />
                         </a>
                       </li>
+                      {selfAgentId && (
+                        <li>
+                          <a
+                            href={`https://celoscan.io/nft/${CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY}/${selfAgentId}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 py-0.5 transition-colors hover:text-[#0A0A0C]"
+                          >
+                            Self Agent ID #{selfAgentId} <ArrowUpRight className="h-3 w-3" />
+                          </a>
+                        </li>
+                      )}
                       <li>
                         <a
                           href="/api/corridors/live"

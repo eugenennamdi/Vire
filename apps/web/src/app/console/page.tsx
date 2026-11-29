@@ -1,12 +1,20 @@
 "use client";
 
-import { ArrowUpRight, PaperPlaneTilt, Pause, Play } from "@phosphor-icons/react";
+import { ArrowUpRight, Lightning, PaperPlaneTilt, Pause, Play } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { CELO_TOKENS, VIRE_VAULT_ABI } from "@vire/shared";
+import { CELO_CONTRACTS, CELO_TOKENS, celoscanTxUrl, VIRE_VAULT_ABI } from "@vire/shared";
+import { x402Client } from "@x402/core/client";
+import {
+  decodePaymentRequiredHeader,
+  decodePaymentResponseHeader,
+  encodePaymentSignatureHeader,
+} from "@x402/core/http";
+import { registerExactEvmScheme } from "@x402/evm/exact/client";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { Address } from "viem";
-import { useAccount, useWriteContract } from "wagmi";
+import { useAccount, useChainId, useSignTypedData, useSwitchChain, useWriteContract } from "wagmi";
+import { celo } from "wagmi/chains";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -24,19 +32,28 @@ interface VaultApiResponse {
   usdtBalanceFormatted: string | null;
   totalCommittedBudgetFormatted: string | null;
   attributionCode: string;
+  agentId?: string | null;
+  selfAgentId?: string | null;
+  x402PayTo?: Address | null;
   error?: string;
 }
 
 export default function ConsolePage() {
   const { address: connectedWallet } = useAccount();
+  const chainId = useChainId();
+  const { switchChainAsync } = useSwitchChain();
+  const { signTypedDataAsync } = useSignTypedData();
   const { writeContractAsync, isPending: isVaultActionPending } = useWriteContract();
 
   const [x402AssetMode, setX402AssetMode] = useState<"default" | "cngn">("default");
+  const [x402UrlInput, setX402UrlInput] = useState("https://github.com/eugenennamdi/Vire");
   const [x402Status, setX402Status] = useState<number | null>(null);
   const [x402LatencyMs, setX402LatencyMs] = useState<number | null>(null);
   const [x402DecodedHeader, setX402DecodedHeader] = useState<string | null>(null);
   const [x402Body, setX402Body] = useState<string | null>(null);
+  const [x402SettledTx, setX402SettledTx] = useState<string | null>(null);
   const [isTestingX402, setIsTestingX402] = useState(false);
+  const [isPayingX402, setIsPayingX402] = useState(false);
 
   const { data: vault, refetch: refetchVault } = useQuery({
     queryKey: ["vault-console"],
@@ -71,6 +88,7 @@ export default function ConsolePage() {
     setX402LatencyMs(null);
     setX402DecodedHeader(null);
     setX402Body(null);
+    setX402SettledTx(null);
 
     const start = performance.now();
     try {
@@ -79,9 +97,9 @@ export default function ConsolePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          deliverableUrl: "https://github.com/celo-org/attribution-tags/pull/1",
+          deliverableUrl: x402UrlInput.trim() || "https://github.com/eugenennamdi/Vire",
           deliverableType: "qa_bug",
-          criteria: "Valid technical QA submission with reproducible steps.",
+          criteria: "Valid technical submission with reproducible steps.",
           corridor: "cNGN",
           rewardLocalHuman: "3000",
         }),
@@ -108,6 +126,119 @@ export default function ConsolePage() {
       toast.error(msg);
     } finally {
       setIsTestingX402(false);
+    }
+  }
+
+  async function handlePaidX402Call() {
+    if (!connectedWallet) {
+      toast.error("Connect a Celo wallet holding at least $0.05 USDT or cNGN first.");
+      return;
+    }
+    setIsPayingX402(true);
+    setX402Status(null);
+    setX402LatencyMs(null);
+    setX402DecodedHeader(null);
+    setX402Body(null);
+    setX402SettledTx(null);
+
+    const start = performance.now();
+    try {
+      if (chainId !== celo.id && switchChainAsync) {
+        await switchChainAsync({ chainId: celo.id });
+      }
+      const endpoint = x402AssetMode === "cngn" ? "/api/x402/verify?asset=cngn" : "/api/x402/verify";
+      const payloadBody = JSON.stringify({
+        deliverableUrl: x402UrlInput.trim() || "https://github.com/eugenennamdi/Vire",
+        deliverableType: "qa_bug",
+        criteria: "Valid technical submission with reproducible steps.",
+        corridor: "cNGN",
+        rewardLocalHuman: "3000",
+      });
+
+      // Step 1: Fetch live HTTP 402 challenge
+      const challengeRes = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payloadBody,
+      });
+      const reqHeader =
+        challengeRes.headers.get("payment-required") ??
+        challengeRes.headers.get("x-payment-required");
+      if (challengeRes.status !== 402 || !reqHeader) {
+        setX402Status(challengeRes.status);
+        setX402Body(await challengeRes.text());
+        throw new Error(`Expected HTTP 402 challenge, got HTTP ${challengeRes.status}`);
+      }
+      const paymentRequired = decodePaymentRequiredHeader(reqHeader);
+      setX402DecodedHeader(JSON.stringify(paymentRequired, null, 2));
+
+      // Step 2: Sign gasless EIP-3009 authorization via connected wallet
+      const preferredAsset = (
+        x402AssetMode === "cngn" ? CELO_TOKENS.cNGN.address : CELO_TOKENS.USDT.address
+      ).toLowerCase();
+      const client = new x402Client();
+      client.setSpendControls({ maxAmountPerPayment: "$0.25" });
+      registerExactEvmScheme(client, {
+        signer: {
+          address: connectedWallet,
+          signTypedData: async (typedData: unknown) =>
+            signTypedDataAsync(typedData as Parameters<typeof signTypedDataAsync>[0]),
+        } as unknown as Parameters<typeof registerExactEvmScheme>[1]["signer"],
+        policies: [
+          (_version, requirements) => {
+            const preferred = requirements.filter((r) => r.asset.toLowerCase() === preferredAsset);
+            return preferred.length > 0 ? preferred : requirements;
+          },
+        ],
+      });
+
+      toast.message("Sign gasless x402 payment ($0.05) in your wallet…");
+      const paymentPayload = await client.createPaymentPayload(paymentRequired);
+      const signatureHeader = encodePaymentSignatureHeader(paymentPayload);
+
+      // Step 3: Submit signed payment to Celo x402 facilitator + receive signed Vire attestation
+      const paidRes = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "PAYMENT-SIGNATURE": signatureHeader,
+        },
+        body: payloadBody,
+      });
+      setX402LatencyMs(Math.round(performance.now() - start));
+      setX402Status(paidRes.status);
+
+      const respHeader =
+        paidRes.headers.get("payment-response") ?? paidRes.headers.get("x-payment-response");
+      if (respHeader) {
+        try {
+          const settled = decodePaymentResponseHeader(respHeader) as { transaction?: string };
+          if (settled.transaction) {
+            setX402SettledTx(settled.transaction);
+          }
+        } catch {
+          // ignore decode error
+        }
+      }
+
+      const bodyText = await paidRes.text();
+      try {
+        setX402Body(JSON.stringify(JSON.parse(bodyText), null, 2));
+      } catch {
+        setX402Body(bodyText || "{}");
+      }
+
+      if (paidRes.ok) {
+        toast.success("x402 payment settled on Celo & logged on /ledger!");
+      } else {
+        toast.error(`x402 payment returned HTTP ${paidRes.status}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "x402 payment cancelled or failed";
+      toast.error(msg);
+      setX402Body((prev) => prev || msg);
+    } finally {
+      setIsPayingX402(false);
     }
   }
 
@@ -189,15 +320,42 @@ console.log(await res.json());`;
                   value: vault?.attributionCode ?? "celo_55a64f75ba4a",
                   copy: true,
                 },
+                {
+                  label: "ERC-8004",
+                  value: vault?.agentId ? `Agent #${vault.agentId}` : "Agent #10116",
+                  href: `https://8004scan.io/agents/celo/${vault?.agentId ?? "10116"}`,
+                  copy: false,
+                },
+                {
+                  label: "Self Agent ID",
+                  value: vault?.selfAgentId ? `Verified #${vault.selfAgentId}` : "Verified #239",
+                  href: `https://celoscan.io/nft/${CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY}/${vault?.selfAgentId ?? "239"}`,
+                  copy: false,
+                },
+                ...(vault?.x402PayTo
+                  ? [{ label: "x402 PayTo", value: vault.x402PayTo, copy: true }]
+                  : []),
               ].map((row) => (
                 <div key={row.label} className="flex items-center justify-between gap-3 py-3">
                   <dt className="text-[#71717A]">{row.label}</dt>
                   <dd className="flex min-w-0 items-center gap-1.5 text-[#0A0A0C] tabular-nums">
-                    <span className="truncate">
-                      {row.value && row.value.startsWith("0x")
-                        ? truncateMiddle(row.value, 8, 6)
-                        : row.value ?? "—"}
-                    </span>
+                    {"href" in row && row.href ? (
+                      <a
+                        href={row.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 truncate underline underline-offset-2"
+                      >
+                        {row.value}
+                        <ArrowUpRight className="h-3 w-3 shrink-0" />
+                      </a>
+                    ) : (
+                      <span className="truncate">
+                        {row.value && row.value.startsWith("0x")
+                          ? truncateMiddle(row.value, 8, 6)
+                          : row.value ?? "—"}
+                      </span>
+                    )}
                     {row.copy && row.value && (
                       <CopyButton value={row.value} toastMessage={`${row.label} copied`} />
                     )}
@@ -282,25 +440,69 @@ console.log(await res.json());`;
               />
               <Button
                 size="sm"
-                variant="primary"
-                disabled={isTestingX402}
+                variant="outlineStrong"
+                disabled={isTestingX402 || isPayingX402}
                 onClick={handleProbeX402}
               >
                 <PaperPlaneTilt weight="fill" className="h-3.5 w-3.5" />
-                {isTestingX402 ? "Probing…" : "Send probe"}
+                {isTestingX402 ? "Probing…" : "Probe 402"}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={isTestingX402 || isPayingX402}
+                onClick={handlePaidX402Call}
+                title={
+                  connectedWallet
+                    ? "Sign gasless EIP-3009 x402 payment ($0.05) and run live verification"
+                    : "Connect a Celo wallet to run a live paid x402 call"
+                }
+              >
+                <Lightning weight="fill" className="h-3.5 w-3.5" />
+                {isPayingX402 ? "Settling…" : "Pay $0.05 & Verify"}
               </Button>
             </div>
           </div>
 
           <div className="space-y-5 p-4 sm:p-6">
+            <div>
+              <label className="mb-1.5 block font-mono text-[11.5px] text-[#71717A]">
+                Deliverable URL to verify
+              </label>
+              <input
+                type="url"
+                value={x402UrlInput}
+                onChange={(e) => setX402UrlInput(e.target.value)}
+                placeholder="https://github.com/org/repo/pull/1"
+                className="w-full rounded-xl border border-black/[0.09] bg-white px-3.5 py-2 font-mono text-[12px] text-[#0A0A0C] outline-none transition focus:border-[#0A0A0C]"
+              />
+            </div>
+
             {x402Status !== null ? (
               <div className="space-y-4">
                 <div className="vire-well flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 font-mono text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <Badge tone={x402Status === 402 ? "ink" : "outline"}>HTTP {x402Status}</Badge>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Badge tone={x402Status === 200 ? "positive" : x402Status === 402 ? "ink" : "outline"}>
+                      HTTP {x402Status}
+                    </Badge>
                     <span className="text-[#3F3F46]">
-                      {x402Status === 402 ? "x402 v2 Payment Required" : "Response received"}
+                      {x402Status === 200
+                        ? "x402 Paid & Verified"
+                        : x402Status === 402
+                          ? "x402 v2 Payment Required"
+                          : "Response received"}
                     </span>
+                    {x402SettledTx && (
+                      <a
+                        href={celoscanTxUrl(x402SettledTx)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[#0A0A0C] underline underline-offset-2"
+                      >
+                        {truncateMiddle(x402SettledTx, 8, 6)}
+                        <ArrowUpRight className="h-3 w-3" />
+                      </a>
+                    )}
                   </div>
                   {x402LatencyMs !== null && (
                     <span className="text-[11px] text-[#71717A] tabular-nums">
@@ -332,7 +534,7 @@ console.log(await res.json());`;
                     <div className="mb-1.5 font-mono text-[11.5px] text-[#71717A]">
                       Response body
                     </div>
-                    <pre className="vire-well max-h-32 overflow-auto rounded-xl p-3 font-mono text-[11.5px] text-[#52525B]">
+                    <pre className="vire-well max-h-96 overflow-auto rounded-xl p-3 font-mono text-[11.5px] text-[#52525B]">
                       {x402Body}
                     </pre>
                   </div>
