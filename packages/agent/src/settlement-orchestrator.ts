@@ -126,6 +126,12 @@ export interface OrchestratorDeps {
   fetchImpl?: typeof fetch;
   /** Brief delay (ms) after VireVault.releaseForSettlement() mines so Textile's RPC node indexes the new agent USD₮ balance (default 1500ms). */
   postReleaseSettleDelayMs?: number;
+  /**
+   * Independent paid Celo `buy` (Chainstack RPC, $0.01 USD₮) confirmation of the mined payout receipt
+   * when no `buy` call ran during verification (e.g., voucher & manual modes). Defaults to true when
+   * `buyClient` is live (non-dry-run); non-fatal if gateway is unreachable.
+   */
+  verifySettlementWithBuy?: boolean;
   /** Optional explicit reference rate fetcher; defaults to Textile live levels top-of-book. */
   getReferenceRate?: (corridor: CorridorSymbol) => Promise<number | undefined>;
   /**
@@ -614,13 +620,14 @@ export class SettlementOrchestrator {
       );
     }
 
-    // 5. Execute Verbatim Textile Swap (untagged client → preserves Textile's single merged ERC-8021 tag)
+    // 5. Execute Verbatim Textile Swap (tagged client for approve(), untagged client for swap.data → single merged ERC-8021 tag)
     await this.deps.persistence.updateSubmissionStatus(submissionId, { status: "SWAPPING" });
     let swapResult;
     try {
       swapResult = await this.deps.textileClient.executeFirmSwap({
         outcome: firmOutcome,
         untaggedWalletClient: this.deps.untaggedTextileWalletClient,
+        approvalWalletClient: this.deps.taggedWalletClient,
         publicClient: this.deps.publicClient,
         onSwapBroadcast: async (hash) => {
           await this.deps.persistence.updateRfqQuoteStatus(firmOutcome.rfqId, "submitted", hash);
@@ -639,18 +646,61 @@ export class SettlementOrchestrator {
       swapResult.swapTxHash
     );
 
-    // 6. Transfer Exact Local Stablecoin Output directly to External Contributor (ERC-8021 tagged)
+    // 6. Transfer Exact Local Stablecoin Output directly to External Contributor
+    // Guarded for wBRL (reverts on trailing ERC-8021 suffix) + 1 safe retry on transient RPC lag / proxy suffix rejection
+    // so swapped local stablecoins are never stranded in the agent wallet after step 5 succeeded.
     await this.deps.persistence.updateSubmissionStatus(submissionId, { status: "PAYING" });
     const exactBuyAmount = BigInt(swapResult.buyAmountAtomic);
-    const payoutTx = await sendTaggedErc20Transfer({
-      walletClient: this.deps.taggedWalletClient,
-      publicClient: this.deps.publicClient,
-      tokenAddress: corridorMeta.tokenAddress,
-      recipient: contributorWallet,
-      amountAtomic: exactBuyAmount,
-      attributionCode: this.attributionCode,
-      useUsdtFeeAbstraction: this.deps.useUsdtFeeAbstraction,
-    });
+    let payoutTx;
+    try {
+      payoutTx = await sendTaggedErc20Transfer({
+        walletClient: this.deps.taggedWalletClient,
+        untaggedWalletClient: this.deps.untaggedTextileWalletClient,
+        publicClient: this.deps.publicClient,
+        tokenAddress: corridorMeta.tokenAddress,
+        recipient: contributorWallet,
+        amountAtomic: exactBuyAmount,
+        attributionCode: this.attributionCode,
+        useUsdtFeeAbstraction: this.deps.useUsdtFeeAbstraction,
+      });
+    } catch (firstErr) {
+      if (postReleaseDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, postReleaseDelayMs));
+      }
+      const errMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+      const looksLikeRevert = /revert|execution reverted/i.test(errMsg);
+      if (looksLikeRevert) {
+        // Fallback: send clean untagged ERC-20 transfer (swap leg already carries ERC-8021 attribution)
+        const transferData = encodeFunctionData({
+          abi: erc20Abi,
+          functionName: "transfer",
+          args: [contributorWallet, exactBuyAmount],
+        });
+        const hash = await this.deps.untaggedTextileWalletClient.sendTransaction({
+          account: this.deps.untaggedTextileWalletClient.account,
+          chain: this.deps.untaggedTextileWalletClient.chain,
+          to: corridorMeta.tokenAddress,
+          data: transferData,
+          value: 0n,
+        });
+        const receipt = await this.deps.publicClient.waitForTransactionReceipt({ hash });
+        if (receipt.status !== "success") {
+          throw new Error(`Post-swap local payout fallback transfer ${hash} reverted onchain`);
+        }
+        payoutTx = { hash, attributionCode: this.attributionCode, feeCurrencyUsed: null, tagApplied: false };
+      } else {
+        payoutTx = await sendTaggedErc20Transfer({
+          walletClient: this.deps.taggedWalletClient,
+          untaggedWalletClient: this.deps.untaggedTextileWalletClient,
+          publicClient: this.deps.publicClient,
+          tokenAddress: corridorMeta.tokenAddress,
+          recipient: contributorWallet,
+          amountAtomic: exactBuyAmount,
+          attributionCode: this.attributionCode,
+          useUsdtFeeAbstraction: this.deps.useUsdtFeeAbstraction,
+        });
+      }
+    }
 
     // 7. Record Immutable Onchain Audit Receipt + Refund Unused USD₮ Slippage Buffer atomically
     const unusedUsdtRefund = releaseAmountUsdt > actualTakerPays ? releaseAmountUsdt - actualTakerPays : 0n;
@@ -682,6 +732,26 @@ export class SettlementOrchestrator {
       attributionCode: this.attributionCode,
       useUsdtFeeAbstraction: this.deps.useUsdtFeeAbstraction,
     });
+
+    // 7a. Independent paid Celo `buy` receipt confirmation (Chainstack RPC, $0.01 USD₮) when no `buy`
+    // call ran during verification (voucher / manual settlements). Non-fatal so shopper payouts never stall.
+    const shouldVerifyWithBuy =
+      buyReceipts.length === 0 &&
+      (this.deps.verifySettlementWithBuy ?? !this.deps.buyClient.isDryRun);
+    if (shouldVerifyWithBuy) {
+      try {
+        const auditRes = await this.deps.buyClient.callChainstackRpc({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "eth_getTransactionReceipt",
+          params: [payoutTx.hash],
+        });
+        buyReceipts.push(auditRes.receipt);
+        await this.deps.persistence.recordBuyPayment(submissionId, auditRes.receipt);
+      } catch {
+        // Best-effort independent node confirmation; payout is already settled onchain.
+      }
+    }
 
     // 7b. Best-effort 1-time-ever native CELO gas drip (0.01 CELO) per unique wallet across Vire
     // (only for >= $1.00 payouts to prevent micro-payout gas farming).

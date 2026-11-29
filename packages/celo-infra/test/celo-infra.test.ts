@@ -1,6 +1,12 @@
+import { toDataSuffix } from "@celo/attribution-tags";
 import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it, vi } from "vitest";
-import { CELO_CONTRACTS, CELO_TOKENS, DEFAULT_ATTRIBUTION_CODE } from "@vire/shared";
+import {
+  buildAttributionDataSuffix,
+  CELO_CONTRACTS,
+  CELO_TOKENS,
+  DEFAULT_ATTRIBUTION_CODE,
+} from "@vire/shared";
 import {
   appendAttributionSuffixSafe,
   buildAgentCardManifest,
@@ -13,6 +19,7 @@ import {
   parseX402PaymentResponseHeader,
   resolveSafeFeeCurrency,
   SELF_AGENT_CONFIG,
+  sendTaggedErc20Transfer,
 } from "../src/index.js";
 
 describe("packages/celo-infra security & protocol guards", () => {
@@ -203,5 +210,75 @@ describe("packages/celo-infra security & protocol guards", () => {
       agentId: 240,
       agentRegistry: `eip155:42220:${CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY}`,
     });
+  });
+
+  it("matches @celo/attribution-tags byte-for-byte and bypasses ERC-8021 suffix on wBRL transfer()", async () => {
+    expect(buildAttributionDataSuffix(DEFAULT_ATTRIBUTION_CODE)).toBe(
+      toDataSuffix(DEFAULT_ATTRIBUTION_CODE)
+    );
+
+    const taggedSent: Array<{ to: string; data: string }> = [];
+    const untaggedSent: Array<{ to: string; data: string }> = [];
+
+    const taggedWallet = {
+      __vireAttributedCode: DEFAULT_ATTRIBUTION_CODE,
+      account: { address: "0x2222222222222222222222222222222222222222" },
+      chain: { id: 42220 },
+      sendTransaction: vi.fn(async (req: { to: string; data: string }) => {
+        taggedSent.push({ to: req.to, data: req.data });
+        return "0x" + "1".repeat(64);
+      }),
+    } as never;
+
+    const untaggedWallet = {
+      account: { address: "0x2222222222222222222222222222222222222222" },
+      chain: { id: 42220 },
+      sendTransaction: vi.fn(async (req: { to: string; data: string }) => {
+        untaggedSent.push({ to: req.to, data: req.data });
+        return "0x" + "2".repeat(64);
+      }),
+    } as never;
+
+    const publicClient = {
+      waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
+    } as never;
+
+    // 1. wBRL MUST use untaggedWallet with clean 68-byte ERC-20 transfer calldata (no ERC-8021 suffix)
+    const wbrlRes = await sendTaggedErc20Transfer({
+      walletClient: taggedWallet,
+      untaggedWalletClient: untaggedWallet,
+      publicClient,
+      tokenAddress: CELO_TOKENS.wBRL.address,
+      recipient: "0x3333333333333333333333333333333333333333",
+      amountAtomic: 10n ** 18n,
+    });
+    expect(wbrlRes.tagApplied).toBe(false);
+    expect(untaggedSent).toHaveLength(1);
+    expect(taggedSent).toHaveLength(0);
+    // 0x + 4-byte selector (8) + 32-byte addr (64) + 32-byte amount (64) = 138 chars
+    expect(untaggedSent[0]?.data).toHaveLength(138);
+
+    // 2. wBRL without untaggedWalletClient must fail loudly rather than reverting onchain
+    await expect(
+      sendTaggedErc20Transfer({
+        walletClient: taggedWallet,
+        publicClient,
+        tokenAddress: CELO_TOKENS.wBRL.address,
+        recipient: "0x3333333333333333333333333333333333333333",
+        amountAtomic: 10n ** 18n,
+      })
+    ).rejects.toThrow(/rejects ERC-8021 calldata suffix/i);
+
+    // 3. cNGN MUST still route through taggedWallet with tagApplied=true
+    const cngnRes = await sendTaggedErc20Transfer({
+      walletClient: taggedWallet,
+      untaggedWalletClient: untaggedWallet,
+      publicClient,
+      tokenAddress: CELO_TOKENS.cNGN.address,
+      recipient: "0x3333333333333333333333333333333333333333",
+      amountAtomic: 1_000_000_000n,
+    });
+    expect(cngnRes.tagApplied).toBe(true);
+    expect(taggedSent).toHaveLength(1);
   });
 });

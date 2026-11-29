@@ -489,6 +489,8 @@ export class TextileClient {
   async executeFirmSwap(params: {
     outcome: RfqOutcomeData;
     untaggedWalletClient: WalletClient<Transport, Chain, Account>;
+    /** Optional ERC-8021 tagged wallet client used ONLY for the ERC-20 approve() step (never for swap.data). */
+    approvalWalletClient?: WalletClient<Transport, Chain, Account>;
     publicClient: PublicClient<Transport, Chain>;
     sellToken?: Address;
     expirySafetyBufferMs?: number;
@@ -549,9 +551,10 @@ export class TextileClient {
         functionName: "approve",
         args: [quote.spender, requiredAllowance],
       });
-      approvalTxHash = await untaggedWalletClient.sendTransaction({
-        account: untaggedWalletClient.account,
-        chain: untaggedWalletClient.chain,
+      const approver = params.approvalWalletClient ?? untaggedWalletClient;
+      approvalTxHash = await approver.sendTransaction({
+        account: approver.account,
+        chain: approver.chain,
         to: sellToken,
         data: localApproveData,
         value: 0n,

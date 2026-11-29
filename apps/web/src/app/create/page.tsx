@@ -16,6 +16,7 @@ import {
 import { usePrivy } from "@privy-io/react-auth";
 import { useQuery } from "@tanstack/react-query";
 import {
+  buildAttributionDataSuffix,
   CELO_TOKENS,
   celoscanTxUrl,
   CORRIDORS,
@@ -711,7 +712,7 @@ export default function CreateCampaignPage() {
         // ignore storage quota errors
       }
 
-      // 4. Fund campaign directly on VireVault v2 (creator = msg.sender)
+      // 4. Fund campaign directly on VireVault v2 (creator = msg.sender, ERC-8021 tagged)
       setStepStatus("funding");
       const createHash = await writeContractAsync({
         address: vaultAddress,
@@ -726,6 +727,7 @@ export default function CreateCampaignPage() {
           true,
         ],
         chainId: celo.id,
+        dataSuffix: buildAttributionDataSuffix(),
       });
 
       draft.txHash = createHash;

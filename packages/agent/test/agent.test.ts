@@ -817,4 +817,121 @@ describe("SettlementOrchestrator atomic flow & quote-expiry refund recovery", ()
     });
     expect(passed.verdict.verdict).toBe("pass");
   });
+
+  it("recovers post-swap local payout revert via untagged fallback and records paid Celo buy Chainstack confirmation on voucher claims", async () => {
+    const recordedBuyCapabilities: string[] = [];
+    let txSeq = 0;
+    const nextHash = () => `0x${String(++txSeq).padStart(64, "d")}` as `0x${string}`;
+
+    const persistence: OrchestratorPersistenceAdapter = {
+      isDeliverableHashUsed: async () => false,
+      getContributorPayoutStats: async () => ({ count: 0, lastPayoutAtMs: null }),
+      updateSubmissionStatus: async () => {},
+      recordBuyPayment: async (_id, r) => {
+        recordedBuyCapabilities.push(r.capabilityId);
+      },
+      saveRfqQuote: async () => {},
+      updateRfqQuoteStatus: async () => {},
+      recordCompletedSettlement: async () => {},
+    };
+
+    const mockTextileFetch: typeof fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.endsWith("/rfq/preview")) {
+        return new Response(
+          JSON.stringify({
+            data: { status: "preview", buyAmount: sampleCampaign.rewardLocalAtomic, takerPays: "10400000" },
+          }),
+          { status: 200 }
+        );
+      }
+      if (u.endsWith("/rfq/request")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              rfqId: "rfq_voucher_buy",
+              claimToken: "rfqc_voucher_buy",
+              status: "quoted",
+              quote: {
+                sellAmount: "10380000",
+                buyAmount: sampleCampaign.rewardLocalAtomic,
+                feeAmount: "2000",
+                takerPays: "10382000",
+                rateRay: "1445000000000000000000000000000",
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                orderDeadline: new Date(Date.now() + 90_000).toISOString(),
+                latestOrderDeadline: new Date(Date.now() + 90_000).toISOString(),
+                reactor: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+                spender: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+                taker: "0x2222222222222222222222222222222222222222",
+              },
+              transactions: {
+                approval: { to: CELO_TOKENS.USDT.address, data: "0x095ea7b3", value: "0", chainId: 42220 },
+                swap: { to: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR, data: "0xdeadbeef", value: "0", chainId: 42220 },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ data: { rfqId: "rfq_voucher_buy", status: "filled" } }), { status: 200 });
+    });
+
+    const taggedSend = vi.fn(async (req: { to: string }) => {
+      // Simulate unexpected token proxy revert on tagged cNGN transfer -> must trigger untagged post-swap fallback
+      if (req.to.toLowerCase() === CELO_TOKENS.cNGN.address.toLowerCase()) {
+        throw new Error("execution reverted: unexpected trailing calldata");
+      }
+      return nextHash();
+    });
+    const untaggedSend = vi.fn(async () => nextHash());
+
+    const orchestrator = new SettlementOrchestrator({
+      publicClient: {
+        readContract: vi.fn(async () => 1_000_000_000n),
+        waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
+        getBalance: vi.fn(async () => 10_000_000_000_000_000_000n),
+      } as never,
+      taggedWalletClient: {
+        __vireAttributedCode: "celo_55a64f75ba4a",
+        account: { address: "0x2222222222222222222222222222222222222222" },
+        chain: { id: 42220 },
+        sendTransaction: taggedSend,
+      } as never,
+      untaggedTextileWalletClient: {
+        account: { address: "0x2222222222222222222222222222222222222222" },
+        chain: { id: 42220 },
+        sendTransaction: untaggedSend,
+      } as never,
+      textileClient: new TextileClient({ apiKey: "tx_live_test", fetchImpl: mockTextileFetch }),
+      buyClient: new CeloBuyClient({ dryRun: true }),
+      persistence,
+      vaultAddress: "0x4444444444444444444444444444444444444444",
+      vaultOwnerAddress: "0x1111111111111111111111111111111111111111",
+      teamBlocklist: new Set(),
+      getReferenceRate: async () => 1450,
+      postReleaseSettleDelayMs: 0,
+      verifySettlementWithBuy: true,
+    });
+
+    const result = await orchestrator.settleManuallyApprovedSubmission({
+      submissionId: "sub_voucher_1",
+      campaign: sampleCampaign,
+      stageIndex: 1,
+      contributorWallet: "0x3333333333333333333333333333333333333333",
+      identityVerified: true,
+      identityHandle: "shopper_wallet",
+      deliverableUrl: "voucher://vch_test_001",
+      reviewerWallet: "0x1111111111111111111111111111111111111111",
+      reviewNote: "Verified single-use cashback voucher",
+    });
+
+    expect(result.status).toBe("COMPLETED");
+    // untaggedSend handled both Textile swap + post-swap local payout fallback (never stranded tokens!)
+    expect(untaggedSend).toHaveBeenCalledTimes(2);
+    // Voucher settlement automatically recorded independent Chainstack Celo `buy` confirmation receipt
+    expect(recordedBuyCapabilities).toEqual(["chainstack.celo"]);
+    expect(result.buyReceipts).toHaveLength(1);
+    expect(result.buyReceipts[0]?.capabilityId).toBe("chainstack.celo");
+  });
 });

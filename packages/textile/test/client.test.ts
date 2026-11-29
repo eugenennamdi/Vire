@@ -387,4 +387,86 @@ describe("packages/textile RFQ v2 engine", () => {
     expect(outcome.rfqId).toBe("rfq_RETRY_OK");
     expect(outcome.status).toBe("quoted");
   });
+
+  it("tags ERC-20 approve() via approvalWalletClient while keeping swap.data verbatim on untaggedWalletClient", async () => {
+    const mockFetch: typeof fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ data: { rfqId: "rfq_tag_approve", status: "filled" } }), {
+        status: 200,
+      })
+    );
+    const client = new TextileClient({ apiKey: "tx_live_test", fetchImpl: mockFetch });
+    const approvalCalls: string[] = [];
+    const swapCalls: string[] = [];
+
+    const approvalWalletClient = {
+      __vireAttributedCode: DEFAULT_ATTRIBUTION_CODE,
+      account: { address: "0x1111111111111111111111111111111111111111" },
+      chain: { id: 42220 },
+      sendTransaction: vi.fn(async (req: { to: string }) => {
+        approvalCalls.push(req.to);
+        return "0x" + "a".repeat(64);
+      }),
+    } as never;
+
+    const untaggedWalletClient = {
+      account: { address: "0x1111111111111111111111111111111111111111" },
+      chain: { id: 42220 },
+      sendTransaction: vi.fn(async (req: { to: string }) => {
+        swapCalls.push(req.to);
+        return "0x" + "b".repeat(64);
+      }),
+    } as never;
+
+    const publicClient = {
+      readContract: vi.fn(async () => 0n), // force approve() path
+      waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
+    } as never;
+
+    const res = await client.executeFirmSwap({
+      outcome: {
+        rfqId: "rfq_tag_approve",
+        claimToken: "rfqc_tag_approve",
+        status: "quoted",
+        quote: {
+          sellAmount: "10000000",
+          buyAmount: "15000000000",
+          feeAmount: "2000",
+          takerPays: "10002000",
+          rateRay: "1",
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          orderDeadline: new Date(Date.now() + 90_000).toISOString(),
+          latestOrderDeadline: new Date(Date.now() + 90_000).toISOString(),
+          reactor: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+          spender: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+          taker: "0x1111111111111111111111111111111111111111",
+        },
+        transactions: {
+          approval: {
+            to: CELO_TOKENS.USDT.address,
+            data: encodeFunctionData({
+              abi: erc20Abi,
+              functionName: "approve",
+              args: [CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR, 10002000n],
+            }),
+            value: "0",
+            chainId: 42220,
+          },
+          swap: {
+            to: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+            data: "0xabcdef",
+            value: "0",
+            chainId: 42220,
+          },
+        },
+      },
+      untaggedWalletClient,
+      approvalWalletClient,
+      publicClient,
+    });
+
+    expect(res.approvalTxHash).toBe("0x" + "a".repeat(64));
+    expect(res.swapTxHash).toBe("0x" + "b".repeat(64));
+    expect(approvalCalls).toEqual([CELO_TOKENS.USDT.address]);
+    expect(swapCalls).toEqual([CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR]);
+  });
 });

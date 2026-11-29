@@ -211,6 +211,35 @@ export const TEXTILE_ALLOWED_SETTLEMENT_TARGETS: ReadonlySet<string> = new Set([
   CELO_CONTRACTS.TEXTILE_VAULT_ORDER_EXECUTOR.toLowerCase(),
 ]);
 
+/**
+ * Tokens whose ERC-20 transfer() proxy reverts when trailing ERC-8021 calldata bytes are appended.
+ * Verified on Celo Mainnet: Ripio wBRL rejects extra calldata on transfer(); the Textile FX swap
+ * leg still carries Vire's ERC-8021 attribution tag.
+ */
+export const ERC20_TRANSFER_NO_SUFFIX_TOKENS: ReadonlySet<string> = new Set([
+  CELO_TOKENS.wBRL.address.toLowerCase(),
+]);
+
+export function isTransferSuffixUnsupportedToken(address: string): boolean {
+  return ERC20_TRANSFER_NO_SUFFIX_TOKENS.has(address.toLowerCase());
+}
+
+const ERC8021_MARKER_HEX = "80218021802180218021802180218021";
+
+/** Browser-safe ERC-8021 schema-0 attribution dataSuffix (byte-identical to @celo/attribution-tags toDataSuffix). */
+export function buildAttributionDataSuffix(code: string = DEFAULT_ATTRIBUTION_CODE): `0x${string}` {
+  const clean = code.trim();
+  if (!clean || clean.length > 255) {
+    throw new Error(`Invalid attribution code length: "${code}"`);
+  }
+  let asciiHex = "";
+  for (let i = 0; i < clean.length; i++) {
+    asciiHex += clean.charCodeAt(i).toString(16).padStart(2, "0");
+  }
+  const lenHex = clean.length.toString(16).padStart(2, "0");
+  return `0x${asciiHex}${lenHex}00${ERC8021_MARKER_HEX}`;
+}
+
 export function isAllowedTextileTarget(address: string): boolean {
   return TEXTILE_ALLOWED_SETTLEMENT_TARGETS.has(address.toLowerCase());
 }

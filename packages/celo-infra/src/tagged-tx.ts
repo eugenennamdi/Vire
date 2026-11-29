@@ -3,6 +3,7 @@ import {
   CELO_CONTRACTS,
   CELO_TOKENS,
   DEFAULT_ATTRIBUTION_CODE,
+  isTransferSuffixUnsupportedToken,
   validateAttributionCode,
 } from "@vire/shared";
 import {
@@ -36,6 +37,7 @@ export interface TaggedTxResult {
   hash: Hash;
   attributionCode: string;
   feeCurrencyUsed: Address | null;
+  tagApplied?: boolean;
 }
 
 /**
@@ -129,14 +131,18 @@ export async function sendTaggedTx(params: SendTaggedTxParams): Promise<TaggedTx
     hash,
     attributionCode: code,
     feeCurrencyUsed: feeCurrency ?? null,
+    tagApplied: true,
   };
 }
 
 /**
  * Send a tagged ERC-20 transfer (e.g., local stablecoin payout to contributor).
+ * Automatically bypasses trailing ERC-8021 calldata on tokens known to revert on extra calldata
+ * (e.g., wBRL) when `untaggedWalletClient` is supplied — while the preceding Textile swap carries the tag.
  */
 export async function sendTaggedErc20Transfer(params: {
   walletClient: WalletClient<Transport, Chain, Account>;
+  untaggedWalletClient?: WalletClient<Transport, Chain, Account>;
   publicClient: PublicClient<Transport, Chain>;
   tokenAddress: Address;
   recipient: Address;
@@ -144,18 +150,47 @@ export async function sendTaggedErc20Transfer(params: {
   attributionCode?: string;
   useUsdtFeeAbstraction?: boolean;
 }): Promise<TaggedTxResult> {
+  const code = validateAttributionCode(params.attributionCode ?? DEFAULT_ATTRIBUTION_CODE);
   const transferCalldata = encodeFunctionData({
     abi: erc20Abi,
     functionName: "transfer",
     args: [params.recipient, params.amountAtomic],
   });
 
+  if (isTransferSuffixUnsupportedToken(params.tokenAddress)) {
+    const rawClient = params.untaggedWalletClient ?? params.walletClient;
+    if ((rawClient as { __vireAttributedCode?: string }).__vireAttributedCode) {
+      throw new Error(
+        `Token ${params.tokenAddress} rejects ERC-8021 calldata suffix on transfer(). Pass untaggedWalletClient to sendTaggedErc20Transfer().`
+      );
+    }
+    const feeCurrency = resolveSafeFeeCurrency({ useUsdtFeeAbstraction: params.useUsdtFeeAbstraction });
+    const hash = await rawClient.sendTransaction({
+      account: rawClient.account,
+      chain: rawClient.chain,
+      to: params.tokenAddress,
+      data: transferCalldata,
+      value: 0n,
+      ...(feeCurrency ? { feeCurrency } : {}),
+    } as Parameters<typeof rawClient.sendTransaction>[0]);
+    const receipt = await params.publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") {
+      throw new Error(`ERC-20 transfer ${hash} reverted onchain`);
+    }
+    return {
+      hash,
+      attributionCode: code,
+      feeCurrencyUsed: feeCurrency ?? null,
+      tagApplied: false,
+    };
+  }
+
   return sendTaggedTx({
     walletClient: params.walletClient,
     publicClient: params.publicClient,
     to: params.tokenAddress,
     data: transferCalldata,
-    attributionCode: params.attributionCode,
+    attributionCode: code,
     useUsdtFeeAbstraction: params.useUsdtFeeAbstraction,
   });
 }
