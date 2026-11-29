@@ -9,6 +9,7 @@ import {
   computeImpliedRateLocalPerUsdt,
   CORRIDORS,
   DEFAULT_ATTRIBUTION_CODE,
+  toPlainDecimalAmount,
   VIRE_VAULT_ABI,
   type AutoVerificationRules,
   type BuyPaymentReceipt,
@@ -235,6 +236,28 @@ export class SettlementOrchestrator {
     }
   }
 
+  /**
+   * When Textile's indicative /rfq/preview times out or drops TLS, fall back to live Textile
+   * /rfq/levels top-of-book rate (+0.5% conservative fee cushion) for Policy Gate pre-checks.
+   * Binding spend caps are still enforced onchain by VireVault + firm quote + refundUnusedUsdt().
+   */
+  private buildFallbackPreviewFromLevels(
+    corridor: CorridorSymbol,
+    requestedBuyAmountAtomic: bigint,
+    refRate: number | undefined
+  ): RfqPreviewData | null {
+    if (!refRate || !Number.isFinite(refRate) || refRate <= 0) return null;
+    const localHuman = Number(toPlainDecimalAmount(requestedBuyAmountAtomic, corridor));
+    if (!Number.isFinite(localHuman) || localHuman <= 0) return null;
+    const estUsdtAtomic = BigInt(Math.ceil((localHuman / refRate) * 1.005 * 1_000_000));
+    if (estUsdtAtomic <= 0n) return null;
+    return {
+      status: "preview",
+      buyAmount: requestedBuyAmountAtomic.toString(),
+      takerPays: estUsdtAtomic.toString(),
+    };
+  }
+
   async processSubmission(params: ProcessSubmissionParams): Promise<ProcessSubmissionResult> {
     const { submissionId, campaign, contributorWallet } = params;
     const corridorMeta = CORRIDORS[campaign.corridor];
@@ -344,6 +367,9 @@ export class SettlementOrchestrator {
     }
 
     // 2. Deterministic 7-Rule Policy Gate (Zero funds move before all 7 rules pass)
+    const effectivePreview =
+      previewResult ??
+      this.buildFallbackPreviewFromLevels(campaign.corridor, requestedBuyAmountAtomic, refRate);
     const policyDecision = evaluatePolicyGate({
       deliverableHashAlreadyUsed: hashAlreadyUsed,
       contributorWallet,
@@ -364,7 +390,7 @@ export class SettlementOrchestrator {
       stageCooldownHours: campaign.stageCooldownHours,
       corridor: campaign.corridor,
       requestedBuyAmountAtomic,
-      textilePreview: previewResult,
+      textilePreview: effectivePreview,
       referenceRateLocalPerUsdt: refRate,
       maxSpreadBps: campaign.maxSpreadBps,
       verificationVerdict: verification.verdict,
@@ -429,6 +455,9 @@ export class SettlementOrchestrator {
       evidenceSummary: `Manually approved by campaign owner ${params.reviewerWallet} for ${params.deliverableUrl}.`,
     };
 
+    const effectivePreview =
+      previewResult ??
+      this.buildFallbackPreviewFromLevels(campaign.corridor, requestedBuyAmountAtomic, refRate);
     const policyDecision = evaluatePolicyGate({
       deliverableHashAlreadyUsed: hashAlreadyUsed,
       contributorWallet,
@@ -449,7 +478,7 @@ export class SettlementOrchestrator {
       stageCooldownHours: campaign.stageCooldownHours,
       corridor: campaign.corridor,
       requestedBuyAmountAtomic,
-      textilePreview: previewResult,
+      textilePreview: effectivePreview,
       referenceRateLocalPerUsdt: refRate,
       maxSpreadBps: campaign.maxSpreadBps,
       verificationVerdict: manualVerdict,

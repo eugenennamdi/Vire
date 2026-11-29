@@ -216,7 +216,7 @@ export class TextileClient {
       const envelope = await this.requestJson<RfqPreviewEnvelope>("/rfq/preview", {
         method: "POST",
         body,
-        timeoutMs: 20_000,
+        timeoutMs: 10_000,
       });
       return envelope.data;
     };

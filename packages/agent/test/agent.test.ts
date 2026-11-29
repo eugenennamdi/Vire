@@ -1158,4 +1158,111 @@ describe("SettlementOrchestrator atomic flow & quote-expiry refund recovery", ()
     expect(firmCalls).toBe(2);
     expect(res.status).toBe("COMPLETED");
   });
+
+  it("falls back to live Textile /rfq/levels rate when /rfq/preview times out so shoppers are never falsely rejected", async () => {
+    let txSeq = 0;
+    const nextHash = () => `0x${String(++txSeq).padStart(64, "f")}` as `0x${string}`;
+
+    const mockFetch: typeof fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.endsWith("/rfq/preview")) {
+        throw new Error("TLS handshake timeout");
+      }
+      if (u.includes("/rfq/levels")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              chainId: 42220,
+              pairs: [
+                {
+                  sellToken: CELO_TOKENS.USDT.address,
+                  buyToken: CELO_TOKENS.cNGN.address,
+                  levels: [{ sellAmount: "1000000", buyAmount: "1442000000" }],
+                },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (u.endsWith("/rfq/request")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              rfqId: "rfq_levels_fallback",
+              claimToken: "rfqc_levels_fallback",
+              status: "quoted",
+              quote: {
+                sellAmount: "10400000",
+                buyAmount: sampleCampaign.rewardLocalAtomic,
+                feeAmount: "2000",
+                takerPays: "10402000",
+                rateRay: "1442000000000000000000000000000",
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                orderDeadline: new Date(Date.now() + 90_000).toISOString(),
+                latestOrderDeadline: new Date(Date.now() + 90_000).toISOString(),
+                reactor: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+                spender: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+                taker: "0x2222222222222222222222222222222222222222",
+              },
+              transactions: {
+                approval: { to: CELO_TOKENS.USDT.address, data: "0x095ea7b3", value: "0", chainId: 42220 },
+                swap: { to: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR, data: "0xdeadbeef", value: "0", chainId: 42220 },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ data: { rfqId: "rfq_levels_fallback", status: "filled" } }), { status: 200 });
+    });
+
+    const orchestrator = new SettlementOrchestrator({
+      publicClient: {
+        readContract: vi.fn(async () => 1_000_000_000n),
+        waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
+        getBalance: vi.fn(async () => 10_000_000_000_000_000_000n),
+      } as never,
+      taggedWalletClient: {
+        __vireAttributedCode: "celo_55a64f75ba4a",
+        account: { address: "0x2222222222222222222222222222222222222222" },
+        chain: { id: 42220 },
+        sendTransaction: vi.fn(async () => nextHash()),
+      } as never,
+      untaggedTextileWalletClient: {
+        account: { address: "0x2222222222222222222222222222222222222222" },
+        chain: { id: 42220 },
+        sendTransaction: vi.fn(async () => nextHash()),
+      } as never,
+      textileClient: new TextileClient({ apiKey: "tx_live_test", fetchImpl: mockFetch, previewRetryDelayMs: 0 }),
+      buyClient: new CeloBuyClient({ dryRun: true }),
+      persistence: {
+        isDeliverableHashUsed: async () => false,
+        getContributorPayoutStats: async () => ({ count: 0, lastPayoutAtMs: null }),
+        updateSubmissionStatus: async () => {},
+        recordBuyPayment: async () => {},
+        saveRfqQuote: async () => {},
+        updateRfqQuoteStatus: async () => {},
+        recordCompletedSettlement: async () => {},
+      },
+      vaultAddress: "0x4444444444444444444444444444444444444444",
+      vaultOwnerAddress: "0x1111111111111111111111111111111111111111",
+      teamBlocklist: new Set(),
+      postReleaseSettleDelayMs: 0,
+      verifySettlementWithBuy: false,
+    });
+
+    const res = await orchestrator.settleManuallyApprovedSubmission({
+      submissionId: "sub_levels_fallback",
+      campaign: sampleCampaign,
+      stageIndex: 1,
+      contributorWallet: "0x3333333333333333333333333333333333333333",
+      identityVerified: true,
+      identityHandle: "swot_shopper",
+      deliverableUrl: "voucher://vch_levels_001",
+      reviewerWallet: "0x1111111111111111111111111111111111111111",
+    });
+
+    expect(res.status).toBe("COMPLETED");
+  });
 });

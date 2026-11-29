@@ -88,13 +88,28 @@ export default async function HomePage() {
   const fxDepthFormatted =
     totalFxDepthUsd > 0 ? `$${Math.round(totalFxDepthUsd).toLocaleString("en-US")}` : "—";
 
-  // Active payout pool for the primary featured campaign in exact local token units
-  const featuredCampaign = campaignRows.find((r) => r.isLaunchPartner) ?? campaignRows[0];
+  // Aggregate active payout pool across all active public campaigns in the primary funded corridor
+  const activePublicCampaigns = campaignRows.filter(
+    (r) => r.active && BigInt(r.remainingUsdtAtomic) > 0n
+  );
+  const largestActiveCampaign = [...activePublicCampaigns].sort((a, b) => {
+    const diff = BigInt(b.remainingUsdtAtomic) - BigInt(a.remainingUsdtAtomic);
+    return diff > 0n ? 1 : diff < 0n ? -1 : 0;
+  })[0];
+  const featuredCampaign =
+    activePublicCampaigns.find((r) => r.isLaunchPartner) ??
+    largestActiveCampaign ??
+    campaignRows.find((r) => r.isLaunchPartner) ??
+    campaignRows[0];
   const featuredCorridor = (featuredCampaign?.corridor as CorridorSymbol | undefined) ?? "cNGN";
   const featuredLive = liveCorridors.corridors.find((c) => c.corridor === featuredCorridor);
-  const featuredRemainingUsdt = featuredCampaign
-    ? Number(formatTokenAmount(featuredCampaign.remainingUsdtAtomic, "USDT", 2).replace(/,/g, ""))
-    : 35;
+  const corridorRemainingUsdtAtomic = activePublicCampaigns
+    .filter((r) => r.corridor === featuredCorridor)
+    .reduce((sum, r) => sum + BigInt(r.remainingUsdtAtomic), 0n);
+  const featuredRemainingUsdt =
+    corridorRemainingUsdtAtomic > 0n
+      ? Number(formatTokenAmount(corridorRemainingUsdtAtomic, "USDT", 2).replace(/,/g, ""))
+      : 0;
   const activePoolLocalFormatted =
     featuredLive?.impliedRateLocalPerUsdt && Number.isFinite(featuredRemainingUsdt)
       ? Math.round(featuredRemainingUsdt * featuredLive.impliedRateLocalPerUsdt).toLocaleString(
