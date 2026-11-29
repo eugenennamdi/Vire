@@ -7,7 +7,7 @@ import { erc20Abi, type Address, type Hash, type Hex, type PublicClient } from "
 import { celo } from "wagmi/chains";
 import { buildWalletAuthMessage, requestAuthNonce } from "./session-client";
 
-export const CONVERTIBLE_LOCAL_TOKENS = ["cNGN", "wARS", "wBRL", "wMXN", "IDRX"] as const;
+export const CONVERTIBLE_LOCAL_TOKENS = ["cNGN", "wARS", "wBRL", "wMXN", "IDRX", "wCOP"] as const;
 export type ConvertibleLocalToken = (typeof CONVERTIBLE_LOCAL_TOKENS)[number];
 
 export function isConvertibleLocalToken(symbol: string): symbol is ConvertibleLocalToken {

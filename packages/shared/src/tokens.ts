@@ -27,7 +27,16 @@ export function validateAttributionCode(code: string): string {
 
 export type TokenSymbol = "USDT" | "USDC" | "cNGN" | "IDRX" | "wARS" | "wBRL" | "wMXN" | "wCOP";
 export type CorridorSymbol = "cNGN" | "IDRX" | "wARS" | "wBRL" | "wMXN" | "wCOP";
-export type FundingTokenSymbol = "USDT" | "USDC" | "CELO" | "cNGN" | "wARS" | "wBRL" | "wMXN" | "IDRX";
+export type FundingTokenSymbol =
+  | "USDT"
+  | "USDC"
+  | "CELO"
+  | "cNGN"
+  | "wARS"
+  | "wBRL"
+  | "wMXN"
+  | "IDRX"
+  | "wCOP";
 
 export interface FundingTokenInfo {
   symbol: FundingTokenSymbol;
@@ -181,6 +190,7 @@ export const FUNDING_TOKENS: Record<FundingTokenSymbol, FundingTokenInfo> = {
   wBRL: { symbol: "wBRL", name: "Brazilian Real", address: CELO_TOKENS.wBRL.address, decimals: 18 },
   wMXN: { symbol: "wMXN", name: "Mexican Peso", address: CELO_TOKENS.wMXN.address, decimals: 18 },
   IDRX: { symbol: "IDRX", name: "Indonesian Rupiah", address: CELO_TOKENS.IDRX.address, decimals: 2 },
+  wCOP: { symbol: "wCOP", name: "Colombian Peso", address: CELO_TOKENS.wCOP.address, decimals: 18 },
 };
 
 export const FUNDING_TOKEN_LIST: readonly FundingTokenSymbol[] = [
@@ -192,6 +202,7 @@ export const FUNDING_TOKEN_LIST: readonly FundingTokenSymbol[] = [
   "wBRL",
   "wMXN",
   "IDRX",
+  "wCOP",
 ];
 
 export const CELO_CONTRACTS = {

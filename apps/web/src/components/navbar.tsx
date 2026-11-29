@@ -164,6 +164,13 @@ function AccountPopover({
             args: [walletAddress],
             chainId: celo.id,
           },
+          {
+            address: CELO_TOKENS.wCOP.address,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [walletAddress],
+            chainId: celo.id,
+          },
         ]
       : [],
     query: {
@@ -205,6 +212,7 @@ function AccountPopover({
   const wbrlRaw = balances?.[3]?.result as bigint | undefined;
   const wmxnRaw = balances?.[4]?.result as bigint | undefined;
   const idrxRaw = balances?.[5]?.result as bigint | undefined;
+  const wcopRaw = balances?.[6]?.result as bigint | undefined;
 
   const balanceByToken: Record<WalletSendSymbol, bigint | undefined> = {
     USDT: usdtRaw,
@@ -213,6 +221,7 @@ function AccountPopover({
     wBRL: wbrlRaw,
     wMXN: wmxnRaw,
     IDRX: idrxRaw,
+    wCOP: wcopRaw,
   };
 
   const heldLocalTokens = CONVERTIBLE_LOCAL_TOKENS.filter((sym) => {
@@ -477,7 +486,7 @@ function AccountPopover({
                     {formatCompactBalance(cngnRaw, CELO_TOKENS.cNGN.decimals)}
                   </span>
                 </div>
-                {(["wARS", "wBRL", "wMXN", "IDRX"] as const).map((sym) => {
+                {(["wARS", "wBRL", "wMXN", "IDRX", "wCOP"] as const).map((sym) => {
                   const raw = balanceByToken[sym];
                   if (!raw || raw === 0n) return null;
                   return (

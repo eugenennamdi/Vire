@@ -42,7 +42,7 @@ function checkFundingRateLimit(walletLower: string): boolean {
   return true;
 }
 
-const FundingSymbolSchema = z.enum(["USDT", "USDC", "CELO", "cNGN", "wARS", "wBRL", "wMXN", "IDRX"]);
+const FundingSymbolSchema = z.enum(["USDT", "USDC", "CELO", "cNGN", "wARS", "wBRL", "wMXN", "IDRX", "wCOP"]);
 
 function formatDisplayAmount(atomic: string, decimals: number): string {
   const num = Number(formatUnits(BigInt(atomic), decimals));

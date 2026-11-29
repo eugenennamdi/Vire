@@ -96,13 +96,24 @@ describe("Canonical Celo Mainnet token registry & decimals", () => {
     expect(isAllowedTextileTarget("0x000000000000000000000000000000000000dead")).toBe(false);
   });
 
-  it("exposes all 8 verified Textile FX funding tokens with exact decimals", () => {
-    expect(FUNDING_TOKEN_LIST).toEqual(["USDT", "USDC", "CELO", "cNGN", "wARS", "wBRL", "wMXN", "IDRX"]);
+  it("exposes all 9 verified Textile FX funding tokens with exact decimals", () => {
+    expect(FUNDING_TOKEN_LIST).toEqual([
+      "USDT",
+      "USDC",
+      "CELO",
+      "cNGN",
+      "wARS",
+      "wBRL",
+      "wMXN",
+      "IDRX",
+      "wCOP",
+    ]);
     expect(FUNDING_TOKENS.CELO.decimals).toBe(18);
     expect(FUNDING_TOKENS.IDRX.decimals).toBe(2);
     expect(FUNDING_TOKENS.USDT.decimals).toBe(6);
     expect(FUNDING_TOKENS.USDC.decimals).toBe(6);
     expect(FUNDING_TOKENS.cNGN.decimals).toBe(6);
+    expect(FUNDING_TOKENS.wCOP.decimals).toBe(18);
   });
 
   it("validates cashback voucher campaign and single-use voucher submission payloads", () => {

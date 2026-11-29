@@ -1264,7 +1264,7 @@ export default function CreateCampaignPage() {
                     {isSwapFunding ? "Auto-swapped → USDT via Textile FX" : "Direct USDT vault deposit"}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-1.5">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-1.5">
                   {FUNDING_TOKEN_LIST.map((sym) => (
                     <button
                       key={sym}
