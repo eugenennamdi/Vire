@@ -1,5 +1,5 @@
 import { type CampaignStage, type CorridorSymbol, type DeliverableType } from "@vire/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress, type Address, type Hex } from "viem";
 import { z } from "zod";
@@ -53,7 +53,13 @@ export async function POST(
     return NextResponse.json({ error: "Submission not found" }, { status: 404 });
   }
 
-  if (sub.status !== "PENDING_REVIEW") {
+  const retryableStatuses = ["PENDING_REVIEW", "REFUNDED", "FAILED"] as const;
+  const canReview =
+    parsed.data.decision === "approve"
+      ? (retryableStatuses as readonly string[]).includes(sub.status)
+      : sub.status === "PENDING_REVIEW";
+
+  if (!canReview) {
     return NextResponse.json(
       { error: `Submission is already ${sub.status} and cannot be reviewed again.` },
       { status: 409 }
@@ -132,7 +138,7 @@ export async function POST(
   const onchainState = onchainMap.get(campRow.id.toLowerCase());
   const canSettleOnchain = Boolean(onchainState?.exists && onchainState.active);
 
-  // Atomic claim lock: only ONE concurrent review request can transition PENDING_REVIEW -> VERIFYING
+  // Atomic claim lock: only ONE concurrent review request can transition PENDING_REVIEW/REFUNDED/FAILED -> VERIFYING
   const claimed = await db
     .update(schema.submissions)
     .set({
@@ -142,7 +148,7 @@ export async function POST(
       reviewedAt: now,
       updatedAt: now,
     })
-    .where(and(eq(schema.submissions.id, sub.id), eq(schema.submissions.status, "PENDING_REVIEW")))
+    .where(and(eq(schema.submissions.id, sub.id), inArray(schema.submissions.status, [...retryableStatuses])))
     .returning({ id: schema.submissions.id });
 
   if (claimed.length === 0) {

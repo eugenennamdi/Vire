@@ -1129,7 +1129,7 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
                                 <Button
                                   size="sm"
                                   variant="primary"
-                                  disabled={isBusy}
+                                  disabled={Boolean(busyKey?.startsWith("review:"))}
                                   onClick={() => handleReviewSubmission(sub.id, "approve")}
                                 >
                                   {isBusy ? (
@@ -1142,7 +1142,7 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  disabled={isBusy}
+                                  disabled={Boolean(busyKey?.startsWith("review:"))}
                                   onClick={() => handleReviewSubmission(sub.id, "reject")}
                                 >
                                   <X weight="bold" className="h-3.5 w-3.5" />
@@ -1212,6 +1212,25 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
                                 {sub.settlement.localAmountFormatted} {camp.corridor}
                                 <ArrowUpRight className="h-3 w-3" />
                               </a>
+                            ) : sub.status === "REFUNDED" || sub.status === "FAILED" ? (
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11.5px] text-[#71717A]">
+                                  Funds refunded safely to pool
+                                </span>
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  disabled={Boolean(busyKey?.startsWith("review:"))}
+                                  onClick={() => handleReviewSubmission(sub.id, "approve")}
+                                >
+                                  {busyKey === `review:${sub.id}` ? (
+                                    <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Check weight="bold" className="h-3.5 w-3.5" />
+                                  )}
+                                  Retry payout
+                                </Button>
+                              </div>
                             ) : (
                               <span className="text-[11.5px] text-[#71717A]">
                                 {sub.reviewNote || sub.aiReason || "—"}
