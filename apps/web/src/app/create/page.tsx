@@ -653,6 +653,7 @@ export default function CreateCampaignPage() {
           functionName: "approve",
           args: [vaultAddress, depositAtomic],
           chainId: celo.id,
+          dataSuffix: buildAttributionDataSuffix(),
         });
         toast.message("Confirming USDT approval on Celo…");
         if (publicClient) {

@@ -18,7 +18,13 @@ import {
 } from "@phosphor-icons/react";
 import { usePrivy, useSignMessage as usePrivySignMessage } from "@privy-io/react-auth";
 import { useQuery } from "@tanstack/react-query";
-import { CELO_TOKENS, celoscanTxUrl, isSafeHttpUrl, VIRE_VAULT_ABI } from "@vire/shared";
+import {
+  buildAttributionDataSuffix,
+  CELO_TOKENS,
+  celoscanTxUrl,
+  isSafeHttpUrl,
+  VIRE_VAULT_ABI,
+} from "@vire/shared";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -405,6 +411,7 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
         functionName: "setCampaignActive",
         args: [camp.id, !camp.onchainActive],
         chainId: celo.id,
+        dataSuffix: buildAttributionDataSuffix(),
       });
       if (publicClient) await publicClient.waitForTransactionReceipt({ hash });
       toast.success(camp.onchainActive ? "Campaign paused onchain" : "Campaign resumed onchain");
@@ -452,6 +459,7 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
           functionName: "approve",
           args: [data.vaultAddress, atomic],
           chainId: celo.id,
+          dataSuffix: buildAttributionDataSuffix(),
         });
         if (publicClient) await publicClient.waitForTransactionReceipt({ hash: approveHash });
         const topHash = await writeContractAsync({
@@ -460,6 +468,7 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
           functionName: "topUpCampaign",
           args: [camp.id, atomic],
           chainId: celo.id,
+          dataSuffix: buildAttributionDataSuffix(),
         });
         if (publicClient) await publicClient.waitForTransactionReceipt({ hash: topHash });
         toast.success(`Added $${raw} USDT to campaign pool`);
@@ -474,6 +483,7 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
           functionName: "withdrawUnused",
           args: [camp.id, connectedWallet, atomic],
           chainId: celo.id,
+          dataSuffix: buildAttributionDataSuffix(),
         });
         if (publicClient) await publicClient.waitForTransactionReceipt({ hash });
         toast.success(`Withdrew $${raw} USDT to your wallet`);
@@ -485,6 +495,7 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
           functionName: "transferCampaignCreator",
           args: [camp.id, getAddress(raw)],
           chainId: celo.id,
+          dataSuffix: buildAttributionDataSuffix(),
         });
         if (publicClient) await publicClient.waitForTransactionReceipt({ hash });
         toast.success(`Transferred campaign custody to ${truncateMiddle(raw, 6, 4)}`);
@@ -509,6 +520,7 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
         functionName: "withdrawUnused",
         args: [orphan.campaignId, connectedWallet, BigInt(orphan.remainingUsdtAtomic)],
         chainId: celo.id,
+        dataSuffix: buildAttributionDataSuffix(),
       });
       if (publicClient) await publicClient.waitForTransactionReceipt({ hash });
       toast.success(`Recovered $${orphan.remainingUsdtFormatted} USDT to your wallet`);

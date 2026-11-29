@@ -2,7 +2,13 @@
 
 import { ArrowUpRight, Lightning, PaperPlaneTilt, Pause, Play } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { CELO_CONTRACTS, CELO_TOKENS, celoscanTxUrl, VIRE_VAULT_ABI } from "@vire/shared";
+import {
+  buildAttributionDataSuffix,
+  CELO_CONTRACTS,
+  CELO_TOKENS,
+  celoscanTxUrl,
+  VIRE_VAULT_ABI,
+} from "@vire/shared";
 import { x402Client } from "@x402/core/client";
 import {
   decodePaymentRequiredHeader,
@@ -74,6 +80,8 @@ export default function ConsolePage() {
         address: vault.address,
         abi: VIRE_VAULT_ABI,
         functionName: vault.paused ? "unpause" : "pause",
+        chainId: celo.id,
+        dataSuffix: buildAttributionDataSuffix(),
       });
       toast.success(vault.paused ? "VireVault resumed" : "VireVault paused");
       await refetchVault();

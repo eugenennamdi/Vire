@@ -22,9 +22,11 @@ import {
 } from "@privy-io/react-auth";
 import { useQuery } from "@tanstack/react-query";
 import {
+  buildAttributionDataSuffix,
   CELO_CONTRACTS,
   CELO_TOKENS,
   celoscanTxUrl,
+  isTransferSuffixUnsupportedToken,
   type BuyPaymentReceipt,
   type CorridorSymbol,
   type OfframpPackage,
@@ -638,6 +640,7 @@ function ClaimFlowInner({
             functionName: "transfer",
             args: [getAddress(destTrimmed), BigInt(swapRes.buyUsdtAtomic)],
             chainId: celo.id,
+            dataSuffix: buildAttributionDataSuffix(),
           });
           setConvertedUsdt({ ...baseState, sentTxHash: usdtTx, sentTo: destTrimmed });
           setConvertSendTo("");
@@ -675,6 +678,7 @@ function ClaimFlowInner({
         functionName: "transfer",
         args: [getAddress(destTrimmed), BigInt(convertedUsdt.buyUsdtAtomic)],
         chainId: celo.id,
+        dataSuffix: buildAttributionDataSuffix(),
       });
       setConvertedUsdt({ ...convertedUsdt, sentTxHash: usdtTx, sentTo: destTrimmed });
       setConvertSendTo("");
@@ -718,6 +722,9 @@ function ClaimFlowInner({
         functionName: "transfer",
         args: [getAddress(recipient), atomic],
         chainId: celo.id,
+        ...(isTransferSuffixUnsupportedToken(tokenMeta.address)
+          ? {}
+          : { dataSuffix: buildAttributionDataSuffix() }),
       });
       setTransferTxHash(hash);
       setTransferTo("");
@@ -772,6 +779,8 @@ function ClaimFlowInner({
           "",
           zeroHash,
         ],
+        chainId: celo.id,
+        dataSuffix: buildAttributionDataSuffix(),
       });
       setRatingTxHash(hash);
       toast.success("ERC-8004 feedback recorded on Celo Mainnet");

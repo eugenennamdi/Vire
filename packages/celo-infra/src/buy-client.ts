@@ -73,7 +73,8 @@ export function parseX402PaymentResponseHeader(headerValue: string | null): {
 } {
   if (!headerValue) return { txHash: null };
   try {
-    const decoded = Buffer.from(headerValue, "base64").toString("utf8");
+    const trimmed = headerValue.trim();
+    const decoded = trimmed.startsWith("{") ? trimmed : Buffer.from(trimmed, "base64").toString("utf8");
     const parsed = JSON.parse(decoded) as Record<string, unknown>;
     const txHash =
       (typeof parsed.transaction === "string" && parsed.transaction) ||

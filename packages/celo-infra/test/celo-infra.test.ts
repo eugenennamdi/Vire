@@ -281,4 +281,85 @@ describe("packages/celo-infra security & protocol guards", () => {
     expect(cngnRes.tagApplied).toBe(true);
     expect(taggedSent).toHaveLength(1);
   });
+
+  it("parses x402 payment-response headers across base64, raw JSON, null, and malformed inputs", () => {
+    const payload = {
+      transaction: "0x" + "a".repeat(64),
+      payer: "0x5c53414e1f15d7668c2b9ec0a92482a64845f5f6",
+      amount: "50000",
+    };
+    const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
+    const parsedB64 = parseX402PaymentResponseHeader(b64);
+    expect(parsedB64.txHash).toBe(payload.transaction);
+    expect(parsedB64.payer).toBe(payload.payer);
+
+    const parsedJson = parseX402PaymentResponseHeader(JSON.stringify(payload));
+    expect(parsedJson.txHash).toBe(payload.transaction);
+
+    expect(parseX402PaymentResponseHeader(null).txHash).toBeNull();
+    expect(parseX402PaymentResponseHeader("not-valid-base64-or-json!!!").txHash).toBeNull();
+  });
+
+  it("omits self-agent-id from agent card when selfAgentId is not configured", () => {
+    const card = buildAgentCardManifest({
+      appUrl: "https://usevire.xyz",
+      agentId: 10116n,
+      selfAgentId: null,
+    });
+    expect(card.supportedTrust).not.toContain("self-agent-id");
+    expect(card.registrations).toHaveLength(1);
+    expect(card.registrations?.[0]?.agentId).toBe(10116);
+  });
+
+  it("computes deterministic Self Agent key and challenge hash independent of address casing", () => {
+    const lower = "0x8ba43426d57e55c51c4fe7c4f8a68df3bf008089" as const;
+    const checksum = "0x8ba43426D57E55C51c4fe7C4F8a68Df3bf008089" as const;
+    expect(computeSelfAgentKey(lower)).toBe(computeSelfAgentKey(checksum));
+    expect(computeSelfAgentKey(checksum)).toHaveLength(66);
+    expect(computeSelfRegistrationChallenge(lower, 0n)).toBe(
+      computeSelfRegistrationChallenge(checksum, 0n)
+    );
+    expect(computeSelfRegistrationChallenge(checksum, 0n)).not.toBe(
+      computeSelfRegistrationChallenge(checksum, 1n)
+    );
+  });
+
+  it("routes IDRX, wARS, wCOP, and USDT transfers through taggedWallet while isolating only wBRL", async () => {
+    const taggedCalls: string[] = [];
+    const untaggedCalls: string[] = [];
+    const taggedWallet = {
+      __vireAttributedCode: DEFAULT_ATTRIBUTION_CODE,
+      account: { address: "0x2222222222222222222222222222222222222222" },
+      chain: { id: 42220 },
+      sendTransaction: vi.fn(async (req: { to: string }) => {
+        taggedCalls.push(req.to.toLowerCase());
+        return "0x" + "3".repeat(64);
+      }),
+    } as never;
+    const untaggedWallet = {
+      account: { address: "0x2222222222222222222222222222222222222222" },
+      chain: { id: 42220 },
+      sendTransaction: vi.fn(async (req: { to: string }) => {
+        untaggedCalls.push(req.to.toLowerCase());
+        return "0x" + "4".repeat(64);
+      }),
+    } as never;
+    const publicClient = {
+      waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
+    } as never;
+
+    for (const sym of ["IDRX", "wARS", "wCOP", "USDT"] as const) {
+      const res = await sendTaggedErc20Transfer({
+        walletClient: taggedWallet,
+        untaggedWalletClient: untaggedWallet,
+        publicClient,
+        tokenAddress: CELO_TOKENS[sym].address,
+        recipient: "0x3333333333333333333333333333333333333333",
+        amountAtomic: 1000n,
+      });
+      expect(res.tagApplied).toBe(true);
+    }
+    expect(taggedCalls).toHaveLength(4);
+    expect(untaggedCalls).toHaveLength(0);
+  });
 });

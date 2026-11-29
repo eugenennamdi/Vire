@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAttributionDataSuffix,
   buildOfframpPackage,
   CELO_CONTRACTS,
   CELO_TOKENS,
@@ -9,10 +10,15 @@ import {
   formatTokenAmount,
   FUNDING_TOKEN_LIST,
   FUNDING_TOKENS,
+  getTokenByAddress,
   isAllowedTextileTarget,
+  isSafeHttpUrl,
+  isTransferSuffixUnsupportedToken,
+  parseTeamBlocklist,
   parseTokenAmount,
   PublishCampaignRequestSchema,
   validateAttributionCode,
+  X402VerifyRequestSchema,
 } from "../src/index.js";
 
 describe("Canonical Celo Mainnet token registry & decimals", () => {
@@ -126,5 +132,101 @@ describe("Canonical Celo Mainnet token registry & decimals", () => {
     });
     expect(sub.voucherCode).toBe("SWOT-7K9P-2M4X");
     expect(sub.deliverableUrl).toBeUndefined();
+  });
+
+  it("formats x402 atomic amounts accurately across all 8 canonical Celo tokens", () => {
+    expect(formatTokenAmount("50000", "USDT", 4)).toBe("0.05");
+    expect(formatTokenAmount("50000", "USDC", 4)).toBe("0.05");
+    expect(formatTokenAmount("73000000", "cNGN", 4)).toBe("73");
+    expect(formatTokenAmount("50000", "IDRX", 4)).toBe("500");
+    expect(formatTokenAmount(parseTokenAmount("0.29", "wBRL"), "wBRL", 4)).toBe("0.29");
+    expect(formatTokenAmount(parseTokenAmount("60", "wARS"), "wARS", 4)).toBe("60");
+    expect(formatTokenAmount(parseTokenAmount("1", "wMXN"), "wMXN", 4)).toBe("1");
+    expect(formatTokenAmount(parseTokenAmount("250", "wCOP"), "wCOP", 4)).toBe("250");
+  });
+
+  it("marks only wBRL as transfer-suffix-unsupported across checksummed and lowercase addresses", () => {
+    expect(isTransferSuffixUnsupportedToken(CELO_TOKENS.wBRL.address)).toBe(true);
+    expect(isTransferSuffixUnsupportedToken(CELO_TOKENS.wBRL.address.toLowerCase())).toBe(true);
+    expect(isTransferSuffixUnsupportedToken(CELO_TOKENS.USDT.address)).toBe(false);
+    expect(isTransferSuffixUnsupportedToken(CELO_TOKENS.cNGN.address)).toBe(false);
+    expect(isTransferSuffixUnsupportedToken(CELO_TOKENS.IDRX.address)).toBe(false);
+    expect(isTransferSuffixUnsupportedToken(CELO_TOKENS.wARS.address)).toBe(false);
+    expect(isTransferSuffixUnsupportedToken(CELO_TOKENS.wCOP.address)).toBe(false);
+  });
+
+  it("encodes valid browser-safe ERC-8021 schema-0 suffix and rejects invalid code lengths", () => {
+    const suffix = buildAttributionDataSuffix(DEFAULT_ATTRIBUTION_CODE);
+    expect(suffix.endsWith("0080218021802180218021802180218021")).toBe(true);
+    expect(() => buildAttributionDataSuffix("   ")).toThrow(/Invalid attribution code length/i);
+    expect(() => buildAttributionDataSuffix("a".repeat(256))).toThrow(/Invalid attribution code length/i);
+  });
+
+  it("builds prefilled Ripio zero-fee off-ramp URLs for wBRL, wMXN, and wCOP", () => {
+    const recipient = "0x2222222222222222222222222222222222222222" as const;
+    const brl = buildOfframpPackage({
+      corridor: "wBRL",
+      atomicAmount: parseTokenAmount("25", "wBRL"),
+      recipientAddress: recipient,
+    });
+    expect(brl.primaryUrl).toContain("country=BR&chain=42220&token=WBRL&amount=25");
+
+    const mxn = buildOfframpPackage({
+      corridor: "wMXN",
+      atomicAmount: parseTokenAmount("100", "wMXN"),
+      recipientAddress: recipient,
+    });
+    expect(mxn.primaryUrl).toContain("country=MX&chain=42220&token=WMXN&amount=100");
+
+    const cop = buildOfframpPackage({
+      corridor: "wCOP",
+      atomicAmount: parseTokenAmount("8000", "wCOP"),
+      recipientAddress: recipient,
+    });
+    expect(cop.primaryUrl).toContain("country=CO&chain=42220&token=WCOP&amount=8000");
+  });
+
+  it("returns 0 safely without Infinity/NaN when computing implied FX rate on zero USD₮ debit", () => {
+    expect(computeImpliedRateLocalPerUsdt(10_000_000_000n, 0n, "cNGN")).toBe(0);
+  });
+
+  it("enforces safe http/https URL validation and rejects dangerous schemes", () => {
+    expect(isSafeHttpUrl("https://usevire.xyz/ledger")).toBe(true);
+    expect(isSafeHttpUrl("http://example.com/proof")).toBe(true);
+    expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeHttpUrl("data:text/html,<b>x</b>")).toBe(false);
+    expect(isSafeHttpUrl("file:///etc/passwd")).toBe(false);
+    expect(isSafeHttpUrl(null)).toBe(false);
+  });
+
+  it("validates X402VerifyRequestSchema across corridors and rejects malformed rewards", () => {
+    const ok = X402VerifyRequestSchema.safeParse({
+      deliverableUrl: "https://github.com/eugenennamdi/Vire",
+      deliverableType: "qa_bug",
+      criteria: "Verify repository contains Celo Mainnet contracts and tests",
+      corridor: "IDRX",
+      rewardLocalHuman: "20000",
+    });
+    expect(ok.success).toBe(true);
+
+    const badAmount = X402VerifyRequestSchema.safeParse({
+      deliverableUrl: "https://github.com/eugenennamdi/Vire",
+      deliverableType: "qa_bug",
+      criteria: "Verify repository contains Celo Mainnet contracts and tests",
+      corridor: "IDRX",
+      rewardLocalHuman: "-500",
+    });
+    expect(badAmount.success).toBe(false);
+  });
+
+  it("resolves all 8 Celo token addresses case-insensitively and parses team blocklists", () => {
+    for (const token of Object.values(CELO_TOKENS)) {
+      expect(getTokenByAddress(token.address.toLowerCase())?.symbol).toBe(token.symbol);
+    }
+    expect(getTokenByAddress("0x0000000000000000000000000000000000000000")).toBeUndefined();
+
+    const set = parseTeamBlocklist("0xAAaa000000000000000000000000000000000001, not-an-address, 0xBBbb000000000000000000000000000000000002");
+    expect(set.size).toBe(2);
+    expect(set.has("0xaaaa000000000000000000000000000000000001")).toBe(true);
   });
 });

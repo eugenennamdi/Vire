@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { verifyDeliverableWithBuy } from "@vire/agent";
 import {
   computeImpliedRateLocalPerUsdt,
@@ -9,6 +10,7 @@ import {
 import { NextRequest, NextResponse } from "next/server";
 import { privateKeyToAccount } from "viem/accounts";
 import type { Hex } from "viem";
+import { ensureDatabaseReady, getDb, schema } from "@/db";
 import { getBuyClient, getTextileClient } from "@/lib/runtime";
 import { executeX402ProtectedRoute } from "@/lib/x402";
 
@@ -54,6 +56,28 @@ export async function POST(req: NextRequest) {
           })
           .catch(() => null),
       ]);
+
+      if (verification.buyReceipts.length > 0) {
+        try {
+          await ensureDatabaseReady();
+          const db = getDb();
+          for (const receipt of verification.buyReceipts) {
+            await db.insert(schema.buyPayments).values({
+              id: `buy_${randomUUID()}`,
+              submissionId: null,
+              capabilityId: receipt.capabilityId,
+              endpointUrl: receipt.endpointUrl,
+              paymentToken: receipt.paymentToken,
+              paymentAmountAtomic: receipt.paymentAmountAtomic,
+              paymentTxHash: receipt.paymentTxHash,
+              dryRun: receipt.dryRun,
+              createdAt: Date.now(),
+            });
+          }
+        } catch (err) {
+          console.warn("[x402/verify] Failed to persist buy receipt:", err);
+        }
+      }
 
       const impliedRate =
         preview?.status === "preview" && preview.takerPays

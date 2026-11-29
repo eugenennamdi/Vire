@@ -934,4 +934,123 @@ describe("SettlementOrchestrator atomic flow & quote-expiry refund recovery", ()
     expect(result.buyReceipts).toHaveLength(1);
     expect(result.buyReceipts[0]?.capabilityId).toBe("chainstack.celo");
   });
+
+  it("blocks duplicate deliverable hashes on Rule 1 (UNIQUE_DELIVERABLE_HASH)", () => {
+    const decision = evaluatePolicyGate({
+      ...basePolicyInput(),
+      deliverableHashAlreadyUsed: true,
+    });
+    expect(decision.passed).toBe(false);
+    expect(decision.failedRule).toBe("UNIQUE_DELIVERABLE_HASH");
+  });
+
+  it("blocks self-dealing when contributor matches vault owner or settlement agent", () => {
+    const ownerDecision = evaluatePolicyGate({
+      ...basePolicyInput(),
+      contributorWallet: "0x1111111111111111111111111111111111111111",
+      vaultOwnerAddress: "0x1111111111111111111111111111111111111111",
+    });
+    expect(ownerDecision.passed).toBe(false);
+    expect(ownerDecision.failedRule).toBe("VERIFIED_EXTERNAL_IDENTITY");
+
+    const agentDecision = evaluatePolicyGate({
+      ...basePolicyInput(),
+      contributorWallet: "0x2222222222222222222222222222222222222222",
+      settlementAgentAddress: "0x2222222222222222222222222222222222222222",
+    });
+    expect(agentDecision.passed).toBe(false);
+    expect(agentDecision.failedRule).toBe("VERIFIED_EXTERNAL_IDENTITY");
+  });
+
+  it("enforces campaign paused state and per-payout / daily caps on Rule 3", () => {
+    const paused = evaluatePolicyGate({
+      ...basePolicyInput(),
+      campaignActive: false,
+    });
+    expect(paused.passed).toBe(false);
+    expect(paused.failedRule).toBe("CAMPAIGN_ACTIVE_AND_FUNDED");
+
+    const overCap = evaluatePolicyGate({
+      ...basePolicyInput(),
+      campaignMaxPerPayoutUsdtAtomic: 5_000_000n, // $5 cap < $10 preview
+    });
+    expect(overCap.passed).toBe(false);
+    expect(overCap.failedRule).toBe("CAMPAIGN_ACTIVE_AND_FUNDED");
+  });
+
+  it("enforces multi-stage repeat caps, sequential stage ordering, and cooldown windows on Rule 4", () => {
+    const now = 1_800_000_000_000;
+    const cooldownBlocked = evaluatePolicyGate({
+      ...basePolicyInput(),
+      contributorPayoutCountInCampaign: 1,
+      maxPayoutsPerRecipient: 3,
+      requestedStageIndex: 2,
+      lastPayoutAtMs: now - 30 * 60 * 1000, // 30m ago
+      stageCooldownHours: 24,
+      nowMs: now,
+    });
+    expect(cooldownBlocked.passed).toBe(false);
+    expect(cooldownBlocked.failedRule).toBe("STAGE_CAP_AND_COOLDOWN");
+
+    const stageSkipped = evaluatePolicyGate({
+      ...basePolicyInput(),
+      contributorPayoutCountInCampaign: 0,
+      maxPayoutsPerRecipient: 3,
+      requestedStageIndex: 2,
+    });
+    expect(stageSkipped.passed).toBe(false);
+    expect(stageSkipped.failedRule).toBe("STAGE_CAP_AND_COOLDOWN");
+
+    const repeatEligible = evaluatePolicyGate({
+      ...basePolicyInput(),
+      contributorPayoutCountInCampaign: 1,
+      maxPayoutsPerRecipient: 3,
+      requestedStageIndex: 2,
+      lastPayoutAtMs: now - 25 * 60 * 60 * 1000, // 25h ago
+      stageCooldownHours: 24,
+      nowMs: now,
+    });
+    expect(repeatEligible.passed).toBe(true);
+  });
+
+  it("blocks payouts below Textile FX $1.00 mainnet minimum notional floor on Rule 5", () => {
+    const belowFloor = evaluatePolicyGate({
+      ...basePolicyInput(),
+      textilePreview: {
+        status: "preview",
+        buyAmount: "500000000",
+        takerPays: "450000", // $0.45 < $1.00 floor
+      },
+    });
+    expect(belowFloor.passed).toBe(false);
+    expect(belowFloor.failedRule).toBe("TEXTILE_MIN_NOTIONAL_FLOOR");
+  });
+
+  it("allows multi-corridor evaluation across 2-decimal IDRX and 18-decimal wBRL accurately", () => {
+    const idrxDecision = evaluatePolicyGate({
+      ...basePolicyInput(),
+      corridor: "IDRX",
+      requestedBuyAmountAtomic: parseTokenAmount("20000", "IDRX"),
+      textilePreview: {
+        status: "preview",
+        buyAmount: parseTokenAmount("20000", "IDRX").toString(),
+        takerPays: "1250000", // $1.25 -> 16,000 IDRX/USDT
+      },
+      referenceRateLocalPerUsdt: 16000,
+    });
+    expect(idrxDecision.passed).toBe(true);
+
+    const wbrlDecision = evaluatePolicyGate({
+      ...basePolicyInput(),
+      corridor: "wBRL",
+      requestedBuyAmountAtomic: parseTokenAmount("10", "wBRL"),
+      textilePreview: {
+        status: "preview",
+        buyAmount: parseTokenAmount("10", "wBRL").toString(),
+        takerPays: "1720000", // $1.72 -> ~5.81 wBRL/USDT
+      },
+      referenceRateLocalPerUsdt: 5.8,
+    });
+    expect(wbrlDecision.passed).toBe(true);
+  });
 });

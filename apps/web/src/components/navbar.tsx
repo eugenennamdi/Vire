@@ -11,7 +11,13 @@ import {
 } from "@phosphor-icons/react";
 import { usePrivy, useSignMessage as usePrivySignMessage } from "@privy-io/react-auth";
 import { useQuery } from "@tanstack/react-query";
-import { CELO_TOKENS, celoscanAddressUrl, celoscanTxUrl } from "@vire/shared";
+import {
+  buildAttributionDataSuffix,
+  CELO_TOKENS,
+  celoscanAddressUrl,
+  celoscanTxUrl,
+  isTransferSuffixUnsupportedToken,
+} from "@vire/shared";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -353,6 +359,9 @@ function AccountPopover({
         functionName: "transfer",
         args: [getAddress(toTrimmed), atomic],
         chainId: celo.id,
+        ...(isTransferSuffixUnsupportedToken(tokenMeta.address)
+          ? {}
+          : { dataSuffix: buildAttributionDataSuffix() }),
       });
       setLastWithdrawTx(hash);
       setWithdrawAmount("");
