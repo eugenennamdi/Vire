@@ -70,7 +70,7 @@ import { buildWalletAuthMessage, requestAuthNonce } from "@/lib/session-client";
 import { cn, truncateMiddle } from "@/lib/utils";
 
 const PRIVY_ENABLED = Boolean(process.env.NEXT_PUBLIC_PRIVY_APP_ID?.trim());
-const MIN_BUDGET_USDT = 10;
+const MIN_BUDGET_USDT = 2;
 const DRAFT_STORAGE_KEY = "vire_pending_campaign_draft_v2";
 
 interface PendingDraft {

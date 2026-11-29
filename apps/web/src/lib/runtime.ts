@@ -29,8 +29,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { ensureDatabaseReady, getDb, schema } from "@/db";
 
 export function getMinCampaignBudgetUsdtAtomic(): bigint {
-  const raw = Number(process.env.VIRE_MIN_CAMPAIGN_BUDGET_USDT?.trim() || "10");
-  const usd = Number.isFinite(raw) && raw >= 1 ? raw : 10;
+  const raw = Number(process.env.VIRE_MIN_CAMPAIGN_BUDGET_USDT?.trim() || "2");
+  const usd = Number.isFinite(raw) && raw >= 1 ? raw : 2;
   return BigInt(Math.round(usd * 1_000_000));
 }
 
