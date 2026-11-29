@@ -118,6 +118,8 @@ interface CampaignItem {
       corridor: string;
       payoutTxHash: string;
       settledAt: number;
+      erc8004Rated?: boolean;
+      erc8004FeedbackTxHash?: string | null;
     } | null;
   } | null;
   maxPayoutsPerRecipient: number;
@@ -275,7 +277,8 @@ function ClaimFlowInner({
     queryKey: ["campaign-detail", selectedSlug, address],
     enabled: Boolean(selectedSlug),
     queryFn: async () => {
-      const r = await fetch(`/api/campaigns/${encodeURIComponent(selectedSlug)}`);
+      const q = address ? `?wallet=${encodeURIComponent(address)}` : "";
+      const r = await fetch(`/api/campaigns/${encodeURIComponent(selectedSlug)}${q}`);
       if (!r.ok) return null;
       return (await r.json()) as { campaign: CampaignItem };
     },
@@ -784,8 +787,14 @@ function ClaimFlowInner({
     return rawReason || "Unable to complete payout right now.";
   }
 
-  async function handleRateOnchain() {
+  async function handleRateOnchain(submissionIdOverride?: string) {
     if (!repData?.agentId || !activeCampaign) return;
+    if (!wagmiConnected) {
+      toast.message("Reconnect your wallet to confirm your on-chain rating.");
+      triggerSignIn();
+      return;
+    }
+    const targetSubmissionId = submissionIdOverride ?? result?.submissionId ?? activeCampaign.mySubmission?.id;
     try {
       const hash = await writeContractAsync({
         address: CELO_CONTRACTS.ERC8004_REPUTATION_REGISTRY,
@@ -805,16 +814,20 @@ function ClaimFlowInner({
         dataSuffix: buildAttributionDataSuffix(),
       });
       setRatingTxHash(hash);
-      toast.success("ERC-8004 feedback recorded on Celo Mainnet");
-      if (result?.submissionId) {
-        await fetch("/api/reputation/record", {
+      toast.success("On-chain rating submitted — confirming on Celo…");
+      if (targetSubmissionId) {
+        const rec = await fetch("/api/reputation/record", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ submissionId: result.submissionId, feedbackTxHash: hash }),
+          body: JSON.stringify({ submissionId: targetSubmissionId, feedbackTxHash: hash }),
         });
+        if (rec.ok) {
+          toast.success("ERC-8004 rating verified on Celo Mainnet");
+          void refetchSingleCampaign();
+        }
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Feedback transaction rejected");
+      toast.error(formatWalletTxError(err, "Rating transaction cancelled."));
     }
   }
 
@@ -846,49 +859,116 @@ function ClaimFlowInner({
 
       {/* Live personal submission status banner for returning contributors */}
       {!result && activeCampaign?.mySubmission && (
-        <Card className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3">
-            <Badge
-              tone={
-                activeCampaign.mySubmission.status === "COMPLETED"
-                  ? "positive"
+        <Card className="space-y-3 p-4">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <Badge
+                tone={
+                  activeCampaign.mySubmission.status === "COMPLETED"
+                    ? "positive"
+                    : activeCampaign.mySubmission.status === "PENDING_REVIEW"
+                      ? "ink"
+                      : "neutral"
+                }
+              >
+                {activeCampaign.mySubmission.status === "COMPLETED"
+                  ? "Paid"
                   : activeCampaign.mySubmission.status === "PENDING_REVIEW"
-                    ? "ink"
-                    : "neutral"
-              }
-            >
-              {activeCampaign.mySubmission.status === "COMPLETED"
-                ? "Paid"
-                : activeCampaign.mySubmission.status === "PENDING_REVIEW"
-                  ? "Under review"
-                  : "Not approved"}
-            </Badge>
-            <div className="text-[13px] text-[#3F3F46]">
-              {activeCampaign.mySubmission.status === "COMPLETED" && activeCampaign.mySubmission.settlement
-                ? `You were paid ${activeCampaign.mySubmission.settlement.localAmountFormatted} ${activeCampaign.mySubmission.settlement.corridor}.`
-                : activeCampaign.mySubmission.status === "PENDING_REVIEW"
-                  ? "Your submission is in the campaign owner's review queue."
-                  : activeCampaign.mySubmission.reviewNote ||
-                    activeCampaign.mySubmission.aiReason ||
-                    "Your previous submission was not approved."}
+                    ? "Under review"
+                    : "Not approved"}
+              </Badge>
+              <div className="text-[13px] text-[#3F3F46]">
+                {activeCampaign.mySubmission.status === "COMPLETED" && activeCampaign.mySubmission.settlement
+                  ? `You were paid ${activeCampaign.mySubmission.settlement.localAmountFormatted} ${activeCampaign.mySubmission.settlement.corridor}.`
+                  : activeCampaign.mySubmission.status === "PENDING_REVIEW"
+                    ? "Your submission is in the campaign owner's review queue."
+                    : activeCampaign.mySubmission.reviewNote ||
+                      activeCampaign.mySubmission.aiReason ||
+                      "Your previous submission was not approved."}
+              </div>
             </div>
+            {activeCampaign.mySubmission.settlement ? (
+              <a
+                href={celoscanTxUrl(activeCampaign.mySubmission.settlement.payoutTxHash)}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                View transaction
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            ) : (
+              <Link href="/manage" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+                Track in Workspace
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
           </div>
-          {activeCampaign.mySubmission.settlement ? (
-            <a
-              href={celoscanTxUrl(activeCampaign.mySubmission.settlement.payoutTxHash)}
-              target="_blank"
-              rel="noreferrer"
-              className={buttonVariants({ variant: "secondary", size: "sm" })}
-            >
-              View transaction
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </a>
-          ) : (
-            <Link href="/manage" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-              Track in Workspace
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          )}
+
+          {activeCampaign.mySubmission.status === "COMPLETED" &&
+            activeCampaign.mySubmission.settlement &&
+            repData?.registered &&
+            repData.agentId && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.06] pt-3">
+                <div className="text-[12.5px] font-medium text-[#0A0A0C]">
+                  {ratingTxHash || activeCampaign.mySubmission.settlement.erc8004Rated
+                    ? "On-chain rating recorded"
+                    : "How was your payout? Leave a 1-tap on-chain rating:"}
+                </div>
+                {ratingTxHash || activeCampaign.mySubmission.settlement.erc8004Rated ? (
+                  ratingTxHash || activeCampaign.mySubmission.settlement.erc8004FeedbackTxHash ? (
+                    <a
+                      href={celoscanTxUrl(
+                        (ratingTxHash ?? activeCampaign.mySubmission.settlement.erc8004FeedbackTxHash)!
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[12px] font-medium text-[#16A34A] hover:underline"
+                    >
+                      Thanks — rated on Celo
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </a>
+                  ) : (
+                    <span className="text-[12px] font-medium text-[#16A34A]">
+                      Thanks — rated on Celo
+                    </span>
+                  )
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="vire-well inline-flex items-center rounded-full p-0.5">
+                      {[
+                        { label: "Good", val: 85 },
+                        { label: "Great", val: 95 },
+                        { label: "Instant", val: 100 },
+                      ].map((opt) => (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => setRatingScore(opt.val)}
+                          className={cn(
+                            "vire-pressable rounded-full px-3 py-1 text-[12px] font-medium",
+                            ratingScore === opt.val
+                              ? "bg-[#0A0A0C] text-white"
+                              : "text-[#71717A] hover:text-[#0A0A0C]"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      disabled={isRatingTxPending}
+                      onClick={() => handleRateOnchain(activeCampaign.mySubmission?.id)}
+                    >
+                      {isRatingTxPending ? "Confirming…" : "Submit"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
         </Card>
       )}
 
@@ -1888,7 +1968,7 @@ function ClaimFlowInner({
                             size="sm"
                             variant="secondary"
                             disabled={isRatingTxPending}
-                            onClick={handleRateOnchain}
+                            onClick={() => handleRateOnchain()}
                           >
                             {isRatingTxPending ? "Confirming…" : "Submit"}
                           </Button>

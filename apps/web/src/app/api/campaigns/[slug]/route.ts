@@ -115,11 +115,23 @@ export async function GET(
       corridor: string;
       payoutTxHash: string;
       settledAt: number;
+      erc8004Rated: boolean;
+      erc8004FeedbackTxHash: string | null;
     } | null;
   } = null;
 
-  if (session) {
-    const mine = allSubs.find((s) => s.contributorWallet.toLowerCase() === session.wallet.toLowerCase());
+  const walletParam = req.nextUrl.searchParams.get("wallet")?.trim();
+  const publicWalletLookup =
+    !session && walletParam && /^0x[0-9a-fA-F]{40}$/.test(walletParam)
+      ? walletParam.toLowerCase()
+      : null;
+  const targetWallet = session?.wallet.toLowerCase() ?? publicWalletLookup;
+
+  if (targetWallet) {
+    const matchesWallet = (s: (typeof allSubs)[number]) =>
+      s.contributorWallet.toLowerCase() === targetWallet;
+    const completedMine = allSubs.find((s) => matchesWallet(s) && s.status === "COMPLETED");
+    const mine = session ? (completedMine ?? allSubs.find(matchesWallet)) : completedMine;
     if (mine) {
       const settledRows =
         mine.status === "COMPLETED"
@@ -132,10 +144,10 @@ export async function GET(
       const st = settledRows[0];
       mySubmission = {
         id: mine.id,
-        deliverableUrl: mine.deliverableUrl,
+        deliverableUrl: session ? mine.deliverableUrl : "",
         status: mine.status,
-        reviewNote: mine.reviewNote,
-        aiReason: mine.aiReason,
+        reviewNote: session ? mine.reviewNote : null,
+        aiReason: session ? mine.aiReason : null,
         createdAt: mine.createdAt,
         updatedAt: mine.updatedAt,
         settlement: st
@@ -144,6 +156,8 @@ export async function GET(
               corridor: st.corridor,
               payoutTxHash: st.payoutTxHash,
               settledAt: st.settledAt,
+              erc8004Rated: Boolean(st.erc8004Rated),
+              erc8004FeedbackTxHash: st.erc8004FeedbackTxHash ?? null,
             }
           : null,
       };

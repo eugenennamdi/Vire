@@ -113,8 +113,8 @@ export default function LedgerPage() {
             Public ledger
           </h1>
           <p className="mt-1 max-w-[62ch] text-[14px] leading-relaxed text-[#71717A]">
-            Transparent record of every payout sent, blocked claim, and automated review on Celo
-            Mainnet.
+            Transparent record of every payout sent, blocked claim, and on-chain agent payment on
+            Celo Mainnet.
           </p>
         </div>
 
@@ -141,9 +141,9 @@ export default function LedgerPage() {
               sub: m?.corridorsCleared.join(", ") || "ready",
             },
             {
-              label: "Reviews",
+              label: "Agent spend",
               value: m?.totalPaidBuyCalls ?? 0,
-              sub: `${m?.totalBuyCallsRecorded ?? 0} logged`,
+              sub: "paid buy calls",
             },
             {
               label: "API payments",
@@ -174,7 +174,7 @@ export default function LedgerPage() {
           options={[
             { value: "settled", label: "Payouts", count: data?.completedSettlements.length ?? 0 },
             { value: "rejected", label: "Blocked", count: data?.rejectedClaims.length ?? 0 },
-            { value: "buy", label: "Reviews", count: data?.buyPayments.length ?? 0 },
+            { value: "buy", label: "Agent spend", count: data?.buyPayments.length ?? 0 },
             { value: "x402", label: "API", count: data?.x402Inflows.length ?? 0 },
           ]}
         />
