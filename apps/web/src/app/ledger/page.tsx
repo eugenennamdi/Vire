@@ -78,6 +78,7 @@ interface LedgerData {
     payToWallet: string;
     assetSymbol: string;
     amountAtomic: string;
+    amountFormatted?: string;
     settlementTxHash: string;
     txUrl: string;
     blockNumber: number | null;
@@ -566,7 +567,7 @@ export default function LedgerPage() {
                     </span>
                     <span className="inline-flex items-center gap-1.5 font-mono text-[12.5px] text-[#52525B] tabular-nums">
                       <TokenIcon symbol={x.assetSymbol} size={15} />
-                      {x.amountAtomic} {x.assetSymbol}
+                      {x.amountFormatted ?? x.amountAtomic} {x.assetSymbol}
                     </span>
                   </div>
                   <div className="font-mono text-[11.5px] text-[#71717A]">
@@ -613,7 +614,7 @@ export default function LedgerPage() {
                       <td className="px-5 py-4 font-mono text-[#52525B] tabular-nums">
                         <span className="inline-flex items-center gap-1.5">
                           <TokenIcon symbol={x.assetSymbol} size={16} />
-                          {x.amountAtomic} {x.assetSymbol}
+                          {x.amountFormatted ?? x.amountAtomic} {x.assetSymbol}
                         </span>
                       </td>
                       <td className="px-5 py-4 font-mono text-[11.5px]">

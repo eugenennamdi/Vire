@@ -1,4 +1,5 @@
 import {
+  CELO_TOKENS,
   celoscanTxUrl,
   formatTokenAmount,
   type CorridorSymbol,
@@ -133,18 +134,22 @@ export async function GET(req: NextRequest) {
     createdAt: bp.createdAt,
   }));
 
-  const x402Rows = allX402Inflows.map((x) => ({
-    id: x.id,
-    endpoint: x.endpoint,
-    payerWallet: x.payerWallet,
-    payToWallet: x.payToWallet,
-    assetSymbol: x.assetSymbol,
-    amountAtomic: x.amountAtomic,
-    settlementTxHash: x.settlementTxHash,
-    txUrl: celoscanTxUrl(x.settlementTxHash),
-    blockNumber: x.blockNumber,
-    createdAt: x.createdAt,
-  }));
+  const x402Rows = allX402Inflows.map((x) => {
+    const symbol = (x.assetSymbol in CELO_TOKENS ? x.assetSymbol : "USDT") as TokenSymbol;
+    return {
+      id: x.id,
+      endpoint: x.endpoint,
+      payerWallet: x.payerWallet,
+      payToWallet: x.payToWallet,
+      assetSymbol: x.assetSymbol,
+      amountAtomic: x.amountAtomic,
+      amountFormatted: formatTokenAmount(x.amountAtomic, symbol, 4),
+      settlementTxHash: x.settlementTxHash,
+      txUrl: celoscanTxUrl(x.settlementTxHash),
+      blockNumber: x.blockNumber,
+      createdAt: x.createdAt,
+    };
+  });
 
   return NextResponse.json({
     metrics: {
