@@ -315,7 +315,7 @@ export async function POST(req: NextRequest) {
           });
 
       // Fallback for Textile FX makers that return `no_valid_quote` (`availableComplete: false`) on exact-input
-      // rounding boundaries (e.g. 2,500 cNGN -> 2,499.60 available): re-request as exact-output at 99% of preview USDT.
+      // rounding boundaries (e.g. 2,500 cNGN -> 2,499.60 available): re-request as exact-output at 99.5% (or 98.5% step-down) of preview USDT.
       if (isExactInput && (outcome.status !== "quoted" || !outcome.quote || !outcome.transactions?.swap)) {
         const preview = await textile
           .previewExactInput({
@@ -326,8 +326,15 @@ export async function POST(req: NextRequest) {
           })
           .catch(() => null);
         if (preview?.status === "preview" && preview.buyAmount && /^\d+$/.test(preview.buyAmount)) {
-          const fallbackBuyUsdt = (BigInt(preview.buyAmount) * 990n) / 1000n;
-          if (fallbackBuyUsdt >= 1_000_000n && fallbackBuyUsdt <= MAX_FUNDING_SWAP_USDT_ATOMIC) {
+          const previewBuy = BigInt(preview.buyAmount);
+          const candidateBps = [995n, 985n] as const;
+          for (const bps of candidateBps) {
+            const rawTarget = (previewBuy * bps) / 1000n;
+            const fallbackBuyUsdt =
+              previewBuy >= 1_000_000n && rawTarget < 1_000_000n ? 1_000_000n : rawTarget;
+            if (fallbackBuyUsdt < 1_000_000n || fallbackBuyUsdt > MAX_FUNDING_SWAP_USDT_ATOMIC) {
+              continue;
+            }
             const fallbackOutcome = await textile
               .requestFirmExactOutput({
                 sellToken: token.address,
@@ -344,7 +351,9 @@ export async function POST(req: NextRequest) {
               BigInt(fallbackOutcome.quote.takerPays) <= sellAmountTarget!
             ) {
               outcome = fallbackOutcome;
-            } else if (fallbackOutcome?.claimToken && fallbackOutcome.status === "quoted") {
+              break;
+            }
+            if (fallbackOutcome?.claimToken && fallbackOutcome.status === "quoted") {
               await textile.cancelQuote(fallbackOutcome.rfqId, fallbackOutcome.claimToken).catch(() => {});
             }
           }

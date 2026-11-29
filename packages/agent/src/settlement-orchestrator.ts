@@ -588,10 +588,9 @@ export class SettlementOrchestrator {
       };
     };
 
-    // 4. Request Firm Exact-Output Quote on Textile FX v2 (and persist claimToken IMMEDIATELY)
-    let firmOutcome: RfqOutcomeData;
-    try {
-      firmOutcome = await this.deps.textileClient.requestFirmExactOutput({
+    // 4. Request Firm Exact-Output Quote on Textile FX v2 (persist claimToken IMMEDIATELY; 1 retry on transient no_quote)
+    const requestFirmOnce = () =>
+      this.deps.textileClient.requestFirmExactOutput({
         buyToken: corridorMeta.tokenAddress,
         buyAmountAtomic: requestedBuyAmountAtomic.toString(),
         taker: this.deps.untaggedTextileWalletClient.account.address,
@@ -600,6 +599,20 @@ export class SettlementOrchestrator {
           await this.deps.persistence.saveRfqQuote(submissionId, outcome, campaign.corridor);
         },
       });
+
+    let firmOutcome: RfqOutcomeData;
+    try {
+      firmOutcome = await requestFirmOnce();
+      if (firmOutcome.status !== "quoted" || !firmOutcome.quote) {
+        const retryWaitMs = (this.deps.postReleaseSettleDelayMs ?? 1_500) > 0 ? 800 : 0;
+        if (retryWaitMs > 0) {
+          await new Promise((r) => setTimeout(r, retryWaitMs));
+        }
+        const retried = await requestFirmOnce().catch(() => null);
+        if (retried) {
+          firmOutcome = retried;
+        }
+      }
     } catch (err) {
       return abortAndRefundVault(
         `Textile firm RFQ request failed: ${err instanceof Error ? err.message : String(err)}`

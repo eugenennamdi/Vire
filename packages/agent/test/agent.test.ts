@@ -1053,4 +1053,109 @@ describe("SettlementOrchestrator atomic flow & quote-expiry refund recovery", ()
     });
     expect(wbrlDecision.passed).toBe(true);
   });
+
+  it("retries firm Textile RFQ once when the first attempt returns transient no_quote", async () => {
+    let firmCalls = 0;
+    let txSeq = 0;
+    const nextHash = () => `0x${String(++txSeq).padStart(64, "e")}` as `0x${string}`;
+
+    const mockFetch: typeof fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.endsWith("/rfq/preview")) {
+        return new Response(
+          JSON.stringify({
+            data: { status: "preview", buyAmount: sampleCampaign.rewardLocalAtomic, takerPays: "10400000" },
+          }),
+          { status: 200 }
+        );
+      }
+      if (u.endsWith("/rfq/request")) {
+        firmCalls += 1;
+        if (firmCalls === 1) {
+          return new Response(
+            JSON.stringify({ data: { rfqId: "rfq_noq_1", status: "no_quote", reason: "no_valid_quote" } }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              rfqId: "rfq_ok_2",
+              claimToken: "rfqc_ok_2",
+              status: "quoted",
+              quote: {
+                sellAmount: "10380000",
+                buyAmount: sampleCampaign.rewardLocalAtomic,
+                feeAmount: "2000",
+                takerPays: "10382000",
+                rateRay: "1445000000000000000000000000000",
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                orderDeadline: new Date(Date.now() + 90_000).toISOString(),
+                latestOrderDeadline: new Date(Date.now() + 90_000).toISOString(),
+                reactor: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+                spender: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
+                taker: "0x2222222222222222222222222222222222222222",
+              },
+              transactions: {
+                approval: { to: CELO_TOKENS.USDT.address, data: "0x095ea7b3", value: "0", chainId: 42220 },
+                swap: { to: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR, data: "0xdeadbeef", value: "0", chainId: 42220 },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ data: { rfqId: "rfq_ok_2", status: "filled" } }), { status: 200 });
+    });
+
+    const orchestrator = new SettlementOrchestrator({
+      publicClient: {
+        readContract: vi.fn(async () => 1_000_000_000n),
+        waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
+        getBalance: vi.fn(async () => 10_000_000_000_000_000_000n),
+      } as never,
+      taggedWalletClient: {
+        __vireAttributedCode: "celo_55a64f75ba4a",
+        account: { address: "0x2222222222222222222222222222222222222222" },
+        chain: { id: 42220 },
+        sendTransaction: vi.fn(async () => nextHash()),
+      } as never,
+      untaggedTextileWalletClient: {
+        account: { address: "0x2222222222222222222222222222222222222222" },
+        chain: { id: 42220 },
+        sendTransaction: vi.fn(async () => nextHash()),
+      } as never,
+      textileClient: new TextileClient({ apiKey: "tx_live_test", fetchImpl: mockFetch, previewRetryDelayMs: 0 }),
+      buyClient: new CeloBuyClient({ dryRun: true }),
+      persistence: {
+        isDeliverableHashUsed: async () => false,
+        getContributorPayoutStats: async () => ({ count: 0, lastPayoutAtMs: null }),
+        updateSubmissionStatus: async () => {},
+        recordBuyPayment: async () => {},
+        saveRfqQuote: async () => {},
+        updateRfqQuoteStatus: async () => {},
+        recordCompletedSettlement: async () => {},
+      },
+      vaultAddress: "0x4444444444444444444444444444444444444444",
+      vaultOwnerAddress: "0x1111111111111111111111111111111111111111",
+      teamBlocklist: new Set(),
+      getReferenceRate: async () => 1450,
+      postReleaseSettleDelayMs: 0,
+      verifySettlementWithBuy: false,
+    });
+
+    const res = await orchestrator.settleManuallyApprovedSubmission({
+      submissionId: "sub_firm_retry",
+      campaign: sampleCampaign,
+      stageIndex: 1,
+      contributorWallet: "0x3333333333333333333333333333333333333333",
+      identityVerified: true,
+      identityHandle: "judge_wallet",
+      deliverableUrl: "voucher://vch_retry_001",
+      reviewerWallet: "0x1111111111111111111111111111111111111111",
+    });
+
+    expect(firmCalls).toBe(2);
+    expect(res.status).toBe("COMPLETED");
+  });
 });
