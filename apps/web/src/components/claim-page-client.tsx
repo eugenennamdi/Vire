@@ -737,10 +737,32 @@ function ClaimFlowInner({
   }
 
   function friendlyFailureMessage(res: SubmissionResponse): string {
-    if (isVoucherMode) {
-      return res.error || res.policyDecision?.failedReason || "Unable to redeem cashback voucher right now.";
-    }
+    const rawReason = res.error || res.policyDecision?.failedReason || "";
     const rule = res.policyDecision?.failedRule;
+
+    // Never expose raw FX/policy jargon to shoppers — give calm, actionable guidance
+    if (/without an active Textile preview|no_quote|no_valid_quote|Textile firm RFQ|Textile swap aborted/i.test(rawReason)) {
+      return isVoucherMode
+        ? "Live FX liquidity is refreshing right now. Your voucher is still valid — please tap Claim again in a moment."
+        : "Live FX liquidity is refreshing right now. Please try submitting again in a moment.";
+    }
+    if (/exceeds remaining 24h daily limit/i.test(rawReason)) {
+      return isVoucherMode
+        ? "Today's daily payout cap has been reached. Your voucher is still valid — please try again tomorrow."
+        : "Today's daily payout cap has been reached. Please try again tomorrow.";
+    }
+    if (/Another payout is finishing/i.test(rawReason)) {
+      return rawReason;
+    }
+    if (isVoucherMode) {
+      if (rule === "STAGE_CAP_AND_COOLDOWN") {
+        return "This wallet has already claimed its maximum cashback for this campaign.";
+      }
+      if (rule === "VERIFIED_EXTERNAL_IDENTITY") {
+        return "This wallet belongs to the campaign creator or team. Please sign in with a personal shopper wallet.";
+      }
+      return rawReason || "Unable to redeem cashback voucher right now. Your code is still valid — please retry in a moment.";
+    }
     if (rule === "UNIQUE_DELIVERABLE_HASH") {
       return "This post link has already been claimed.";
     }
@@ -759,7 +781,7 @@ function ClaimFlowInner({
     if (rule === "VERIFICATION_SCORE_THRESHOLD") {
       return res.verdict?.reason || "Your work didn't meet all campaign requirements yet.";
     }
-    return res.policyDecision?.failedReason || res.error || "Unable to complete payout right now.";
+    return rawReason || "Unable to complete payout right now.";
   }
 
   async function handleRateOnchain() {

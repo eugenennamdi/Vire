@@ -26,7 +26,9 @@ import { TextileClient } from "@vire/textile";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { erc20Abi, getAddress, isAddress, parseAbiItem, type Address, type Hash, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { ensureDatabaseReady, getDb, schema } from "@/db";
+import { ensureDatabaseReady, getDb, schema, withSettlementAgentLock } from "@/db";
+
+export { withSettlementAgentLock };
 
 export function getMinCampaignBudgetUsdtAtomic(): bigint {
   const raw = Number(process.env.VIRE_MIN_CAMPAIGN_BUDGET_USDT?.trim() || "2");
@@ -784,14 +786,16 @@ export async function ensureContributorConversionGas(params: {
       return { toppedUp: false };
     }
 
-    const dripTx = await sendTaggedTx({
-      walletClient: agentWallet,
-      publicClient,
-      to: params.wallet,
-      value: topUpWei,
-      attributionCode: getAttributionCode(),
-      useUsdtFeeAbstraction: false,
-    });
+    const dripTx = await withSettlementAgentLock(() =>
+      sendTaggedTx({
+        walletClient: agentWallet,
+        publicClient,
+        to: params.wallet,
+        value: topUpWei,
+        attributionCode: getAttributionCode(),
+        useUsdtFeeAbstraction: false,
+      })
+    );
 
     await db
       .update(schema.contributors)

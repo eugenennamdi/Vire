@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createClient, type Client } from "@libsql/client";
@@ -194,6 +195,11 @@ const DDL_STATEMENTS = [
     metadata_json TEXT,
     created_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS settlement_locks (
+    lock_key TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
 ];
 
 const ADDITIVE_MIGRATIONS = [
@@ -234,6 +240,62 @@ export async function ensureDatabaseReady(): Promise<void> {
     })();
   }
   return _initPromise;
+}
+
+const SETTLEMENT_LOCK_KEY = "vire_settlement_agent_eoa";
+
+/**
+ * Cross-instance distributed lease serializing writes from Vire's single Settlement Agent EOA.
+ * Prevents concurrent voucher claims, manual approvals, or gas drips from colliding on EOA nonces
+ * or in-flight USD₮ balances across parallel Vercel serverless invocations.
+ */
+export async function withSettlementAgentLock<T>(
+  fn: () => Promise<T>,
+  options?: { waitTimeoutMs?: number; leaseMs?: number; pollMs?: number }
+): Promise<T> {
+  await ensureDatabaseReady();
+  const client = getLibsqlClient();
+  const ownerId = randomUUID();
+  const leaseMs = options?.leaseMs ?? 45_000;
+  const waitTimeoutMs = options?.waitTimeoutMs ?? 28_000;
+  const pollMs = options?.pollMs ?? 600;
+  const deadline = Date.now() + waitTimeoutMs;
+
+  let acquired = false;
+  while (Date.now() <= deadline) {
+    const now = Date.now();
+    const res = await client.execute({
+      sql: `INSERT INTO settlement_locks (lock_key, owner_id, expires_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(lock_key) DO UPDATE
+              SET owner_id = excluded.owner_id,
+                  expires_at = excluded.expires_at
+              WHERE settlement_locks.expires_at <= ?`,
+      args: [SETTLEMENT_LOCK_KEY, ownerId, now + leaseMs, now],
+    });
+    if ((res.rowsAffected ?? 0) > 0) {
+      acquired = true;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+
+  if (!acquired) {
+    throw new Error(
+      "Another payout is finishing right now. Your voucher is still valid — please tap Claim again in 10 seconds."
+    );
+  }
+
+  try {
+    return await fn();
+  } finally {
+    await client
+      .execute({
+        sql: "DELETE FROM settlement_locks WHERE lock_key = ? AND owner_id = ?",
+        args: [SETTLEMENT_LOCK_KEY, ownerId],
+      })
+      .catch(() => {});
+  }
 }
 
 export { schema };

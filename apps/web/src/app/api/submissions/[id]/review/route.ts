@@ -8,6 +8,7 @@ import {
   createLiveOrchestrator,
   getOnchainCampaignStates,
   mergeCampaignWithOnchain,
+  withSettlementAgentLock,
 } from "@/lib/runtime";
 import { verifyWalletSessionCookie, WALLET_SESSION_COOKIE } from "@/lib/session";
 
@@ -159,36 +160,38 @@ export async function POST(
   }
 
   try {
-    const orchestrator = await createLiveOrchestrator();
-    const result = await orchestrator.settleManuallyApprovedSubmission({
-      submissionId: sub.id,
-      campaign: {
-        idBytes32: syncedCampaign.id as Hex,
-        slug: syncedCampaign.slug,
-        title: syncedCampaign.title,
-        deliverableType: syncedCampaign.deliverableType as DeliverableType,
-        criteria: syncedCampaign.criteria,
-        corridor: syncedCampaign.corridor as CorridorSymbol,
-        rewardLocalAtomic: selectedStage.rewardLocalAtomic,
-        active: canSettleOnchain,
-        remainingBudgetUsdtAtomic: syncedCampaign.remainingUsdtAtomic,
-        maxPerPayoutUsdtAtomic: syncedCampaign.maxPerPayoutUsdtAtomic,
-        remainingDailyLimitUsdtAtomic: syncedCampaign.remainingDailyLimitUsdtAtomic,
-        maxPayoutsPerRecipient: syncedCampaign.maxPayoutsPerRecipient,
-        stageCooldownHours: selectedStage.cooldownHours,
-        maxSpreadBps: syncedCampaign.maxSpreadBps,
-        minPassScore: syncedCampaign.minPassScore,
-        createdAtMs: syncedCampaign.createdAt,
-        creatorWallet: (syncedCampaign.creatorWallet as Address | null) ?? null,
-      },
-      stageIndex: selectedStage.stageIndex,
-      contributorWallet: getAddress(sub.contributorWallet),
-      identityVerified: Boolean(contributor),
-      identityHandle: contributor?.identityHandle ?? sub.contributorWallet.slice(0, 10),
-      deliverableUrl: sub.deliverableUrl,
-      deliverableNotes: sub.deliverableNotes,
-      reviewerWallet,
-      reviewNote: parsed.data.note,
+    const result = await withSettlementAgentLock(async () => {
+      const orchestrator = await createLiveOrchestrator();
+      return orchestrator.settleManuallyApprovedSubmission({
+        submissionId: sub.id,
+        campaign: {
+          idBytes32: syncedCampaign.id as Hex,
+          slug: syncedCampaign.slug,
+          title: syncedCampaign.title,
+          deliverableType: syncedCampaign.deliverableType as DeliverableType,
+          criteria: syncedCampaign.criteria,
+          corridor: syncedCampaign.corridor as CorridorSymbol,
+          rewardLocalAtomic: selectedStage.rewardLocalAtomic,
+          active: canSettleOnchain,
+          remainingBudgetUsdtAtomic: syncedCampaign.remainingUsdtAtomic,
+          maxPerPayoutUsdtAtomic: syncedCampaign.maxPerPayoutUsdtAtomic,
+          remainingDailyLimitUsdtAtomic: syncedCampaign.remainingDailyLimitUsdtAtomic,
+          maxPayoutsPerRecipient: syncedCampaign.maxPayoutsPerRecipient,
+          stageCooldownHours: selectedStage.cooldownHours,
+          maxSpreadBps: syncedCampaign.maxSpreadBps,
+          minPassScore: syncedCampaign.minPassScore,
+          createdAtMs: syncedCampaign.createdAt,
+          creatorWallet: (syncedCampaign.creatorWallet as Address | null) ?? null,
+        },
+        stageIndex: selectedStage.stageIndex,
+        contributorWallet: getAddress(sub.contributorWallet),
+        identityVerified: Boolean(contributor),
+        identityHandle: contributor?.identityHandle ?? sub.contributorWallet.slice(0, 10),
+        deliverableUrl: sub.deliverableUrl,
+        deliverableNotes: sub.deliverableNotes,
+        reviewerWallet,
+        reviewNote: parsed.data.note,
+      });
     });
 
     return NextResponse.json(result, {

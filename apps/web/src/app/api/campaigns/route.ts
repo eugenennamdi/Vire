@@ -127,6 +127,19 @@ export async function GET() {
     };
   });
 
+  // Always show active campaigns with remaining spots above completed/paused pools
+  campaigns.sort((a, b) => {
+    const aOpen = a.active && a.spotsRemaining > 0 ? 1 : 0;
+    const bOpen = b.active && b.spotsRemaining > 0 ? 1 : 0;
+    if (bOpen !== aOpen) return bOpen - aOpen;
+    if (Number(b.isLaunchPartner) !== Number(a.isLaunchPartner)) {
+      return Number(b.isLaunchPartner) - Number(a.isLaunchPartner);
+    }
+    const balDiff = BigInt(b.remainingUsdtAtomic) - BigInt(a.remainingUsdtAtomic);
+    if (balDiff !== 0n) return balDiff > 0n ? 1 : -1;
+    return b.createdAt - a.createdAt;
+  });
+
   return NextResponse.json({ campaigns });
 }
 
