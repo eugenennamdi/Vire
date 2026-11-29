@@ -24,7 +24,7 @@ import {
   FUNDING_TOKENS,
   isAllowedTextileTarget,
   parseTokenAmount,
-  PRIMARY_CORRIDORS,
+  ALL_CORRIDORS,
   VIRE_VAULT_ABI,
   type AutoPlatform,
   type CampaignVisibility,
@@ -124,6 +124,7 @@ function defaultRewardForCorridor(corridor: CorridorSymbol, rate: number): strin
   if (corridor === "cNGN" || corridor === "wARS") return String(Math.max(2500, Math.round(target / 500) * 500));
   if (corridor === "wMXN") return String(Math.max(35, Math.round(target / 5) * 5));
   if (corridor === "wBRL") return String(Math.max(10, Math.round(target)));
+  if (corridor === "wCOP") return String(Math.max(4500, Math.round(target / 500) * 500));
   return String(Math.max(10, Math.round(target)));
 }
 
@@ -1099,7 +1100,7 @@ export default function CreateCampaignPage() {
               <div className="space-y-2">
                 <span className="text-[12px] font-medium text-[#3F3F46]">Local payout currency</span>
                 <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
-                  {PRIMARY_CORRIDORS.map((sym) => (
+                  {ALL_CORRIDORS.map((sym) => (
                     <button
                       key={sym}
                       type="button"

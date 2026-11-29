@@ -53,7 +53,7 @@ interface CampaignView {
   active: boolean;
 }
 
-const CORRIDOR_KEYS = ["ALL", "cNGN", "wARS", "wBRL", "IDRX", "wMXN"] as const;
+const CORRIDOR_KEYS = ["ALL", "cNGN", "wARS", "wBRL", "IDRX", "wCOP", "wMXN"] as const;
 type CorridorFilter = (typeof CORRIDOR_KEYS)[number];
 
 function CampaignsInner() {

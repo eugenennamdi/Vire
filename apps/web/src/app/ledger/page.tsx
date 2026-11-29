@@ -193,6 +193,7 @@ export default function LedgerPage() {
               <option value="wBRL">wBRL · Brazil</option>
               <option value="wMXN">wMXN · Mexico</option>
               <option value="IDRX">IDRX · Indonesia</option>
+              <option value="wCOP">wCOP · Colombia</option>
             </Select>
           </div>
         )}
