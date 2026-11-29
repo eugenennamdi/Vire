@@ -158,13 +158,15 @@ export async function executeConvertToUsdt(params: {
     }
 
     // Client-side defense-in-depth verification before prompting the wallet
+    const quotedTakerPays = BigInt(quoteJson.takerPaysAtomic ?? "0");
     if (
       !isAllowedTextileTarget(quoteJson.spender) ||
       !isAllowedTextileTarget(quoteJson.transactions.swap.to) ||
       quoteJson.transactions.approval.to.toLowerCase() !== tokenMeta.address.toLowerCase() ||
       quoteJson.transactions.approval.value !== "0" ||
       quoteJson.transactions.swap.value !== "0" ||
-      BigInt(quoteJson.takerPaysAtomic ?? "0") !== sellAtomicBigInt ||
+      quotedTakerPays <= 0n ||
+      quotedTakerPays > sellAtomicBigInt ||
       BigInt(quoteJson.buyAmountAtomic ?? "0") <= 0n
     ) {
       throw new Error("Blocked unexpected Textile FX contract target or swap amount.");
@@ -182,7 +184,7 @@ export async function executeConvertToUsdt(params: {
         })
       : 0n;
 
-    if (existingAllowance < sellAtomicBigInt) {
+    if (existingAllowance < quotedTakerPays) {
       onStatus?.(`Approve ${quoteJson.takerPaysFormatted ?? ""} ${sellToken} for swap…`);
       const approveHash = await sendTransactionAsync({
         to: quoteJson.transactions.approval.to,

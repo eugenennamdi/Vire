@@ -300,7 +300,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const outcome = isExactInput
+      let outcome = isExactInput
         ? await textile.requestFirmExactInput({
             sellToken: token.address,
             buyToken: CELO_TOKENS.USDT.address,
@@ -313,6 +313,43 @@ export async function POST(req: NextRequest) {
             buyAmountAtomic: buyAmountTarget!.toString(),
             taker,
           });
+
+      // Fallback for Textile FX makers that return `no_valid_quote` (`availableComplete: false`) on exact-input
+      // rounding boundaries (e.g. 2,500 cNGN -> 2,499.60 available): re-request as exact-output at 99% of preview USDT.
+      if (isExactInput && (outcome.status !== "quoted" || !outcome.quote || !outcome.transactions?.swap)) {
+        const preview = await textile
+          .previewExactInput({
+            sellToken: token.address,
+            buyToken: CELO_TOKENS.USDT.address,
+            sellAmountAtomic: sellAmountTarget!.toString(),
+            taker,
+          })
+          .catch(() => null);
+        if (preview?.status === "preview" && preview.buyAmount && /^\d+$/.test(preview.buyAmount)) {
+          const fallbackBuyUsdt = (BigInt(preview.buyAmount) * 990n) / 1000n;
+          if (fallbackBuyUsdt >= 1_000_000n && fallbackBuyUsdt <= MAX_FUNDING_SWAP_USDT_ATOMIC) {
+            const fallbackOutcome = await textile
+              .requestFirmExactOutput({
+                sellToken: token.address,
+                buyToken: CELO_TOKENS.USDT.address,
+                buyAmountAtomic: fallbackBuyUsdt.toString(),
+                taker,
+              })
+              .catch(() => null);
+            if (
+              fallbackOutcome &&
+              fallbackOutcome.status === "quoted" &&
+              fallbackOutcome.quote &&
+              fallbackOutcome.transactions?.swap &&
+              BigInt(fallbackOutcome.quote.takerPays) <= sellAmountTarget!
+            ) {
+              outcome = fallbackOutcome;
+            } else if (fallbackOutcome?.claimToken && fallbackOutcome.status === "quoted") {
+              await textile.cancelQuote(fallbackOutcome.rfqId, fallbackOutcome.claimToken).catch(() => {});
+            }
+          }
+        }
+      }
 
       if (outcome.status !== "quoted" || !outcome.quote || !outcome.transactions?.swap) {
         return NextResponse.json(
@@ -337,7 +374,8 @@ export async function POST(req: NextRequest) {
       const quoteBuy = BigInt(quote.buyAmount);
       const quoteTakerPays = BigInt(quote.takerPays);
       const amountInvariantOk = isExactInput
-        ? quoteTakerPays === sellAmountTarget! &&
+        ? quoteTakerPays > 0n &&
+          quoteTakerPays <= sellAmountTarget! &&
           quoteBuy >= MIN_EXACT_INPUT_USDT_OUTPUT_ATOMIC &&
           quoteBuy <= MAX_FUNDING_SWAP_USDT_ATOMIC
         : quoteBuy === buyAmountTarget!;

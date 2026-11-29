@@ -1300,18 +1300,23 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
                     )}
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-3">
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
                     {sub.settlement ? (
-                      <a
-                        href={celoscanTxUrl(sub.settlement.payoutTxHash)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={buttonVariants({ variant: "secondary", size: "sm" })}
-                      >
-                        <TokenIcon symbol={sub.corridor} size={15} />
-                        {sub.settlement.localAmountFormatted} {sub.corridor}
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </a>
+                      <>
+                        <a
+                          href={celoscanTxUrl(sub.settlement.payoutTxHash)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={buttonVariants({ variant: "secondary", size: "sm" })}
+                        >
+                          <TokenIcon symbol={sub.corridor} size={15} />
+                          {sub.settlement.localAmountFormatted} {sub.corridor}
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </a>
+                        <span className="text-[11px] text-[#71717A]">
+                          Convert &amp; send to MiniPay from your top-right wallet menu
+                        </span>
+                      </>
                     ) : (
                       <Link
                         href={`/c/${encodeURIComponent(sub.campaignSlug)}`}
