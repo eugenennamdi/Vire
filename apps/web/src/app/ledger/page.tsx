@@ -88,6 +88,82 @@ interface LedgerData {
 
 type TabKey = "settled" | "rejected" | "buy" | "x402";
 
+function formatBlockedClaim(r: LedgerData["rejectedClaims"][number]): {
+  ruleLabel: string;
+  headline: string;
+  detail: string;
+} {
+  const reason = (r.aiReason ?? "").trim();
+  const isVoucher = /voucher/i.test(reason);
+
+  switch (r.failedPolicyRule) {
+    case "UNIQUE_DELIVERABLE_HASH":
+      return isVoucher
+        ? {
+            ruleLabel: "Duplicate voucher",
+            headline: "Voucher already redeemed",
+            detail: "Blocked before vault release — single-use codes can only settle once.",
+          }
+        : {
+            ruleLabel: "Duplicate claim",
+            headline: "Deliverable already paid",
+            detail: "Blocked before vault release — this submission link was already settled.",
+          };
+    case "VERIFICATION_SCORE_THRESHOLD":
+      if (isVoucher) {
+        return {
+          ruleLabel: "Invalid voucher",
+          headline: "Voucher code not recognized",
+          detail: "Blocked before vault release — code did not match an active campaign voucher.",
+        };
+      }
+      return {
+        ruleLabel: "Check not passed",
+        headline:
+          typeof r.aiScore === "number" && r.aiScore > 0
+            ? `Did not pass verification (${r.aiScore}/100)`
+            : "Did not meet campaign criteria",
+        detail: reason || "Blocked before vault release.",
+      };
+    case "VERIFIED_EXTERNAL_IDENTITY":
+      return {
+        ruleLabel: "Wallet restricted",
+        headline: "Ineligible recipient wallet",
+        detail: reason || "Creator or unverified wallets cannot claim from this pool.",
+      };
+    case "STAGE_CAP_AND_COOLDOWN":
+      return {
+        ruleLabel: "Claim limit reached",
+        headline: "Per-wallet limit reached",
+        detail: reason || "Wallet has already claimed its maximum payouts for this campaign.",
+      };
+    case "CAMPAIGN_ACTIVE_AND_FUNDED":
+      return {
+        ruleLabel: "Pool limit reached",
+        headline: "Budget or daily cap reached",
+        detail: reason || "Blocked before vault release — campaign limit enforced onchain.",
+      };
+    case "TEXTILE_MIN_NOTIONAL":
+      return {
+        ruleLabel: "Below FX minimum",
+        headline: "Payout below minimum swap size",
+        detail: reason || "Blocked before vault release — does not clear Textile FX minimum.",
+      };
+    case "TEXTILE_PREVIEW_AND_SPREAD":
+      return {
+        ruleLabel: "FX spread limit",
+        headline: "Exchange spread exceeded campaign cap",
+        detail: reason || "Blocked before vault release — protected against unfavorable FX rate.",
+      };
+    default:
+      return {
+        ruleLabel: "Policy blocked",
+        headline: "Stopped before vault release",
+        detail: reason || "Submission did not pass campaign safety rules.",
+      };
+  }
+}
+
 export default function LedgerPage() {
   const [tab, setTab] = useState<TabKey>("settled");
   const [corridor, setCorridor] = useState("");
@@ -392,68 +468,72 @@ export default function LedgerPage() {
           data?.rejectedClaims.length ? (
             <>
               <div className="divide-y divide-black/[0.06] lg:hidden">
-                {data.rejectedClaims.map((r) => (
-                  <div key={r.id} className="space-y-2.5 p-4 sm:p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[14px] font-medium text-[#0A0A0C]">{r.campaignTitle}</div>
-                        <div className="mt-1 inline-flex items-center gap-1.5 font-mono text-[11.5px] text-[#71717A]">
-                          <TokenIcon symbol={r.corridor} size={14} />
-                          <span className="whitespace-nowrap">
-                            {truncateMiddle(r.contributorWallet, 8, 6)} · {r.corridor}
-                          </span>
-                        </div>
-                      </div>
-                      <Badge tone="destructive">{r.failedPolicyRule ?? "POLICY_REJECTED"}</Badge>
-                    </div>
-                    <p className="text-[12.5px] leading-relaxed text-[#52525B]">
-                      <span className="font-mono font-medium text-[#0A0A0C]">
-                        {r.aiScore ?? 0}/100 ({r.aiVerdict ?? "n/a"})
-                      </span>{" "}
-                      — {r.aiReason ?? "Blocked before vault release."}
-                    </p>
-                    <div className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
-                      {new Date(r.createdAt).toLocaleString()}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="hidden overflow-x-auto lg:block">
-                <table className="w-full text-left text-[13px]">
-                  <thead className="border-b border-black/[0.06] bg-[#FAFAFB] text-[11px] font-semibold uppercase tracking-[0.05em] text-[#71717A]">
-                    <tr>
-                      <th className="px-5 py-3.5">Timestamp</th>
-                      <th className="px-5 py-3.5">Claim / Wallet</th>
-                      <th className="px-5 py-3.5">Rule</th>
-                      <th className="px-5 py-3.5">Verdict &amp; reason</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-black/[0.055]">
-                    {data.rejectedClaims.map((r) => (
-                      <tr key={r.id} className="hover:bg-[#FAFAFB]">
-                        <td className="whitespace-nowrap px-5 py-4 font-mono text-[11.5px] text-[#71717A] tabular-nums">
-                          {new Date(r.createdAt).toLocaleString()}
-                        </td>
-                        <td className="px-5 py-4">
-                          <div className="font-medium text-[#0A0A0C]">{r.campaignTitle}</div>
+                {data.rejectedClaims.map((r) => {
+                  const info = formatBlockedClaim(r);
+                  return (
+                    <div key={r.id} className="space-y-2.5 p-4 sm:p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-medium text-[#0A0A0C]">
+                            {r.campaignTitle}
+                          </div>
                           <div className="mt-1 inline-flex items-center gap-1.5 font-mono text-[11.5px] text-[#71717A]">
                             <TokenIcon symbol={r.corridor} size={14} />
                             <span className="whitespace-nowrap">
                               {truncateMiddle(r.contributorWallet, 8, 6)} · {r.corridor}
                             </span>
                           </div>
-                        </td>
-                        <td className="px-5 py-4">
-                          <Badge tone="destructive">{r.failedPolicyRule ?? "POLICY_REJECTED"}</Badge>
-                        </td>
-                        <td className="max-w-md px-5 py-4 text-[#52525B]">
-                          <span className="font-mono font-medium text-[#0A0A0C]">
-                            {r.aiScore ?? 0}/100 ({r.aiVerdict ?? "n/a"})
-                          </span>{" "}
-                          — {r.aiReason ?? "Blocked before vault release."}
-                        </td>
-                      </tr>
-                    ))}
+                        </div>
+                        <Badge tone="destructive">{info.ruleLabel}</Badge>
+                      </div>
+                      <div className="space-y-0.5 text-[12.5px] leading-relaxed">
+                        <div className="font-medium text-[#0A0A0C]">{info.headline}</div>
+                        <p className="text-[#71717A]">{info.detail}</p>
+                      </div>
+                      <div className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
+                        {new Date(r.createdAt).toLocaleString()}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="hidden overflow-x-auto lg:block">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-black/[0.06] bg-[#FAFAFB] text-[11px] font-semibold uppercase tracking-[0.05em] text-[#71717A]">
+                    <tr>
+                      <th className="w-[180px] whitespace-nowrap px-5 py-3.5">Timestamp</th>
+                      <th className="px-5 py-3.5">Campaign / Wallet</th>
+                      <th className="w-[175px] whitespace-nowrap px-5 py-3.5">Check triggered</th>
+                      <th className="px-5 py-3.5">Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.055]">
+                    {data.rejectedClaims.map((r) => {
+                      const info = formatBlockedClaim(r);
+                      return (
+                        <tr key={r.id} className="align-top hover:bg-[#FAFAFB]">
+                          <td className="whitespace-nowrap px-5 py-4 font-mono text-[11.5px] text-[#71717A] tabular-nums">
+                            {new Date(r.createdAt).toLocaleString()}
+                          </td>
+                          <td className="px-5 py-4">
+                            <div className="font-medium text-[#0A0A0C]">{r.campaignTitle}</div>
+                            <div className="mt-1 inline-flex items-center gap-1.5 font-mono text-[11.5px] text-[#71717A]">
+                              <TokenIcon symbol={r.corridor} size={14} />
+                              <span className="whitespace-nowrap">
+                                {truncateMiddle(r.contributorWallet, 8, 6)} · {r.corridor}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-4">
+                            <Badge tone="destructive">{info.ruleLabel}</Badge>
+                          </td>
+                          <td className="max-w-md px-5 py-4 leading-relaxed">
+                            <div className="font-medium text-[#0A0A0C]">{info.headline}</div>
+                            <div className="mt-0.5 text-[12.5px] text-[#71717A]">{info.detail}</div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
