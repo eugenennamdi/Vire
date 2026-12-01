@@ -129,16 +129,16 @@ export default async function HomePage() {
           {/* Left: Ultra-light Editorial Display + Button-in-Button CTA */}
           <div className="min-w-0 lg:col-span-7">
             <div className="font-mono text-[11.5px] tracking-[0.02em] text-[#6E6E78] sm:text-[12px]">
-              Celo FX Alliance · Textile FX v2
+              Automated Local Payouts
             </div>
 
-            <h1 className="mt-4 max-w-[16ch] text-[32px] font-light leading-[1.06] tracking-[-0.04em] text-[#0A0A0C] sm:mt-5 sm:text-[48px] sm:leading-[1.04] lg:text-[54px]">
-              Pay global work &amp; commerce in exact local currency.
+            <h1 className="mt-4 max-w-[15ch] text-[32px] font-light leading-[1.06] tracking-[-0.04em] text-[#0A0A0C] sm:mt-5 sm:text-[48px] sm:leading-[1.04] lg:text-[54px]">
+              Pay verified work in exact local currency.
             </h1>
 
-            <p className="mt-4 max-w-[48ch] text-[14.5px] leading-[1.6] text-[#5C5C66] sm:mt-5 sm:text-[15px]">
-              Verify work or merchant orders, enforce onchain USD₮ vault caps, and clear atomic
-              Textile FX payouts straight to local wallets and MiniPay.
+            <p className="mt-4 max-w-[44ch] text-[14.5px] leading-[1.6] text-[#5C5C66] sm:mt-5 sm:text-[15px]">
+              Automatically verify completed work, enforce onchain spending limits, and send exact
+              payouts in local currencies.
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-2.5 sm:mt-8 sm:gap-3">

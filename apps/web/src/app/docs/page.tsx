@@ -344,11 +344,11 @@ const { attestation, signature } = await res.json();`;
             </Card>
 
             <p className="text-[13.5px] leading-relaxed text-[#52525B]">
-              <strong className="font-medium text-[#0A0A0C]">Celo FX Alliance alignment:</strong>{" "}
-              Vire unites standardized non-custodial{" "}
-              <code className="font-mono text-[12.5px] text-[#0A0A0C]">USD₮</code> treasury reserves
+              <strong className="font-medium text-[#0A0A0C]">Open Celo FX infrastructure:</strong>{" "}
+              Vire connects standardized non-custodial{" "}
+              <code className="font-mono text-[12.5px] text-[#0A0A0C]">USDT</code> treasury reserves
               (<code className="font-mono text-[12.5px] text-[#0A0A0C]">VireVault v2</code>) with
-              live Celo FX Alliance rails — Textile FX,{" "}
+              live Celo Mainnet local-currency rails — Textile FX,{" "}
               <code className="font-mono text-[12.5px] text-[#0A0A0C]">cNGN</code>,{" "}
               <code className="font-mono text-[12.5px] text-[#0A0A0C]">IDRX</code>, Ripio{" "}
               <code className="font-mono text-[12.5px] text-[#0A0A0C]">wFIAT</code>, and Opera

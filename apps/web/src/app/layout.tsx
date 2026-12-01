@@ -205,7 +205,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                       <span>Vire</span>
                     </Link>
                     <p className="max-w-xs text-[13px] leading-[1.6] text-[#71717A]">
-                      Non-custodial USD₮ vaults, automated verification, and atomic Textile FX
+                      Non-custodial USDT vaults, automated verification, and atomic Textile FX
                       local-currency payouts on Celo Mainnet.
                     </p>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-[12.5px] text-[#71717A]">

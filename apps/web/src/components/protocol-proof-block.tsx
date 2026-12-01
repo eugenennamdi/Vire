@@ -287,7 +287,7 @@ export function ProtocolProofBlock() {
           },
           {
             title: "Atomic Textile FX Swaps",
-            desc: "Single-transaction market-maker RFQ swaps convert USD₮ into exact local payouts with zero counterparty risk.",
+            desc: "Single-transaction market-maker RFQ swaps convert USDT into exact local payouts with zero counterparty risk.",
           },
           {
             title: "Public Onchain Proof",

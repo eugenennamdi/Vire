@@ -54,15 +54,15 @@ interface ScenarioConfig {
 const SCENARIOS: ScenarioConfig[] = [
   {
     id: "cNGN",
-    slug: "swot-gadgets-ember-sales-instant-cashback-0b596",
+    slug: "launch-partner-blackfriday-cngn",
     corridor: "cNGN",
     tokenName: "Compliant Naira",
-    useCaseLabel: "Merchant cashback",
-    deliverableLabel: "Verified SWOT Gadgets retail order voucher redeemed in 1 click",
-    deliverableUrl: "https://usevire.xyz/c/swot-gadgets-ember-sales-instant-cashback-0b596",
-    reviewCostLabel: "Voucher + onchain audit ($0.01)",
-    localAmount: "10,000",
-    fallbackUsdt: "6.92",
+    useCaseLabel: "Creator promo payout",
+    deliverableLabel: "Original product review post on X with live store link and campaign tag",
+    deliverableUrl: "https://x.com/creator_ng/status/189241038492014",
+    reviewCostLabel: "Automated check ($0.005)",
+    localAmount: "2,500",
+    fallbackUsdt: "1.73",
     offrampRail: "MiniPay Bank Transfer (via USDT) · Celo Exchanges",
   },
   {
@@ -231,7 +231,7 @@ export function ClearingInspector({
   const liveQuote = liveBySymbol.get(scenario.corridor);
 
   const isBlocked = mode === "blocked";
-  const localAmountDisplay = matchedCampaign?.stage1RewardFormatted ?? scenario.localAmount;
+  const localAmountDisplay = scenario.localAmount;
   const impliedRate = liveQuote?.impliedRateLocalPerUsdt ?? null;
   const localAmountNum = Number(localAmountDisplay.replace(/,/g, ""));
   const usdtCostDisplay =
@@ -242,9 +242,7 @@ export function ClearingInspector({
         : scenario.fallbackUsdt;
   const makerDepth = liveQuote?.maxSellUsdtFormatted ?? null;
 
-  const maxSpreadPct = ((matchedCampaign?.maxSpreadBps ?? 250) / 100)
-    .toFixed(1)
-    .replace(/\.0$/, "");
+  const maxSpreadPct = "2.5";
   const scenarioMeta = ALL_CORRIDOR_META[scenario.corridor];
 
   const policyChecks = isBlocked
@@ -253,21 +251,21 @@ export function ClearingInspector({
         { label: "External recipient wallet", passed: false },
         { label: "Meets campaign rules", passed: false },
         { label: `Exchange spread ≤ ${maxSpreadPct}%`, passed: true },
-        { label: `Per-payout limit ≤ $${matchedCampaign?.maxPerPayoutUsdtFormatted ?? "6"}`, passed: true },
-        { label: `Daily limit ≤ $${matchedCampaign?.dailyLimitUsdtFormatted ?? "20"}`, passed: true },
+        { label: "Per-payout limit ≤ $6", passed: true },
+        { label: "Daily limit ≤ $20", passed: true },
       ]
     : [
         { label: "Unique submission", passed: true },
         { label: "External recipient wallet", passed: true },
         { label: "Meets campaign rules", passed: true },
         { label: `Exchange spread ≤ ${maxSpreadPct}%`, passed: true },
-        { label: `Per-payout limit ≤ $${matchedCampaign?.maxPerPayoutUsdtFormatted ?? "6"}`, passed: true },
-        { label: `Daily limit ≤ $${matchedCampaign?.dailyLimitUsdtFormatted ?? "20"}`, passed: true },
+        { label: "Per-payout limit ≤ $6", passed: true },
+        { label: "Daily limit ≤ $20", passed: true },
       ];
 
   const probeCurl = `curl -i -X POST https://usevire.xyz/api/x402/verify \\
   -H "Content-Type: application/json" \\
-  -d '{"deliverableUrl":"${scenario.deliverableUrl}","deliverableType":"${matchedCampaign?.deliverableType ?? "promo_post"}","corridor":"${scenario.corridor}","rewardLocalHuman":"${localAmountDisplay.replace(/,/g, "")}"}'`;
+  -d '{"deliverableUrl":"${scenario.deliverableUrl}","deliverableType":"promo_post","corridor":"${scenario.corridor}","rewardLocalHuman":"${localAmountDisplay.replace(/,/g, "")}"}'`;
 
   const visibleCorridors = DISPLAY_CORRIDORS.filter((sym) => {
     if (corridorFilter === "all") return true;
@@ -562,7 +560,7 @@ export function ClearingInspector({
                   <div className="flex items-center justify-between gap-3 py-2.5">
                     <dt className="shrink-0 text-[#71717A]">Spending limits</dt>
                     <dd className="min-w-0 truncate text-right font-mono text-[#0A0A0C] tabular-nums">
-                      Up to ${matchedCampaign?.maxPerPayoutUsdtFormatted ?? "6"} · {maxSpreadPct}% max spread
+                      Up to $6 · {maxSpreadPct}% max spread
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-3 py-2.5">
