@@ -132,7 +132,7 @@ export const CELO_TOKENS: Record<TokenSymbol, CeloTokenInfo> = {
       assetTransferMethod: "permit2",
       eip2612GasSponsoring: true,
     },
-    notes: "Ripio wFIAT (18 decimals, zero-fee Ripio off-ramp).",
+    notes: "Ripio wFIAT (18 decimals, Ripio off-ramp).",
   },
   wBRL: {
     symbol: "wBRL",
@@ -146,7 +146,7 @@ export const CELO_TOKENS: Record<TokenSymbol, CeloTokenInfo> = {
       assetTransferMethod: "permit2",
       eip2612GasSponsoring: true,
     },
-    notes: "Ripio wFIAT (18 decimals, zero-fee Ripio off-ramp).",
+    notes: "Ripio wFIAT (18 decimals, Ripio off-ramp).",
   },
   wMXN: {
     symbol: "wMXN",
@@ -160,7 +160,7 @@ export const CELO_TOKENS: Record<TokenSymbol, CeloTokenInfo> = {
       assetTransferMethod: "permit2",
       eip2612GasSponsoring: true,
     },
-    notes: "Ripio wFIAT (18 decimals, zero-fee Ripio off-ramp).",
+    notes: "Ripio wFIAT (18 decimals, Ripio off-ramp).",
   },
   wCOP: {
     symbol: "wCOP",

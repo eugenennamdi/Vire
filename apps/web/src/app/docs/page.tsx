@@ -287,7 +287,7 @@ const { attestation, signature } = await res.json();`;
               <p className="max-w-[68ch] text-[14.5px] leading-relaxed text-[#52525B]">
                 Vire separates treasury custody, work verification, and local FX execution into three
                 auditable layers on Celo Mainnet. Merchants and teams fund a non-custodial{" "}
-                <span className="font-mono text-[13px] text-[#0A0A0C]">USD₮</span> pool once, and
+                <span className="font-mono text-[13px] text-[#0A0A0C]">USDT</span> pool once, and
                 verified recipients receive exact local stablecoins — with zero seed phrases, zero
                 manual FX conversion, and built-in last-mile cash-out.
               </p>
@@ -305,7 +305,7 @@ const { attestation, signature } = await res.json();`;
                   <p className="text-[13px] leading-relaxed text-[#52525B]">
                     Campaign budgets live inside{" "}
                     <code className="font-mono text-[12px] text-[#0A0A0C]">VireVault v2</code> in
-                    Celo <code className="font-mono text-[12px] text-[#0A0A0C]">USD₮</code>. Creators
+                    Celo <code className="font-mono text-[12px] text-[#0A0A0C]">USDT</code>. Creators
                     keep unilateral pause, limit-edit, and withdrawal rights over unspent funds.
                   </p>
                 </div>
@@ -479,13 +479,13 @@ const { attestation, signature } = await res.json();`;
                         phase: "02 · RELEASE",
                         actor: "VireVault.releaseForSettlement",
                         detail:
-                          "Atomically checks campaign active status, remainingBudget, maxPerPayoutUsdt, dailyLimitUsdt, maxPayoutsPerRecipient, and unused deliverableHash before releasing exact USD₮.",
+                          "Atomically checks campaign active status, remainingBudget, maxPerPayoutUsdt, dailyLimitUsdt, maxPayoutsPerRecipient, and unused deliverableHash before releasing exact USDT.",
                       },
                       {
                         phase: "03 · FX FILL",
                         actor: "Textile LimitOrderReactor",
                         detail:
-                          "Executes the firm RFQ swap from USD₮ into exact local stablecoin against allowlisted Textile FX v2 settlement contracts only.",
+                          "Executes the firm RFQ swap from USDT into exact local stablecoin against allowlisted Textile FX v2 settlement contracts only.",
                       },
                       {
                         phase: "04 · PAYOUT",
@@ -497,7 +497,7 @@ const { attestation, signature } = await res.json();`;
                         phase: "ROLLBACK",
                         actor: "VireVault.refundUnusedUsdt",
                         detail:
-                          "If the firm FX quote expires or reverts after vault release, 100% of released USD₮ is returned to the campaign balance and usedDeliverableHashes is cleared so the claim can safely retry.",
+                          "If the firm FX quote expires or reverts after vault release, 100% of released USDT is returned to the campaign balance and usedDeliverableHashes is cleared so the claim can safely retry.",
                       },
                     ].map((row) => (
                       <tr key={row.phase} className="align-top">
@@ -561,11 +561,10 @@ const { attestation, signature } = await res.json();`;
               </div>
               <div className="space-y-1.5 p-5">
                 <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#A1A1AA]">
-                  Autonomous x402 agent unit economics
+                  Autonomous x402 API economics
                 </div>
                 <div className="overflow-x-auto font-mono text-[13px] text-[#0A0A0C]">
-                  x402 verify revenue ($0.05 USDT) − @celo/buy data cost ($0.01 USDT) = +$0.04 USDT
-                  gross margin / call
+                  x402 verify price ($0.05 USDT) covers @celo/buy data ($0.005–$0.01) + inference
                 </div>
               </div>
             </Card>
@@ -698,12 +697,12 @@ const { attestation, signature } = await res.json();`;
                 </div>
                 <div className="space-y-2 p-5">
                   <h3 className="text-[15px] font-medium text-[#0A0A0C]">
-                    Built-in Convert to USD₮ &amp; MiniPay send
+                    Built-in Convert to USDT &amp; MiniPay send
                   </h3>
                   <p className="text-[13px] leading-relaxed text-[#52525B]">
                     From the post-payout receipt or top-right wallet menu, recipients can convert any
                     supported local stablecoin back to Celo{" "}
-                    <code className="font-mono text-[12px] text-[#0A0A0C]">USD₮</code> via Textile FX
+                    <code className="font-mono text-[12px] text-[#0A0A0C]">USDT</code> via Textile FX
                     v2 (with automatic exact-output rounding fallback) and send straight to MiniPay or
                     local bank/exchange rails.
                   </p>
@@ -845,7 +844,7 @@ const { attestation, signature } = await res.json();`;
                 Every contract, identity registry, and settlement router below is live on Celo
                 Mainnet (Chain ID {CELO_MAINNET_CHAIN_ID}). Run{" "}
                 <code className="font-mono text-[13px] text-[#0A0A0C]">pnpm verify:mainnet</code> in
-                the repository for a zero-key live audit.
+                the repository for a zero-key live verification.
               </p>
             </div>
 
