@@ -1,8 +1,8 @@
 import {
+  ALL_CORRIDORS,
   CELO_CONTRACTS,
   CELO_MAINNET_CHAIN_ID,
   CORRIDORS,
-  PRIMARY_CORRIDORS,
 } from "@vire/shared";
 import {
   encodeFunctionData,
@@ -140,10 +140,12 @@ export function buildAgentCardManifest(params: {
     type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
     name: "Vire — Autonomous Proof-of-Work & Multi-Corridor FX Settlement Agent",
     description:
-      "Autonomous proof-of-work and commission clearing agent on Celo Mainnet. Verifies off-chain deliverables via Celo buy, converts exact-output USD₮ into cNGN, wARS, wBRL, wMXN, and IDRX on Textile FX, and settles directly to external contributors.",
+      "Autonomous proof-of-work and merchant settlement agent on Celo Mainnet. Verifies deliverables via Celo buy, clears atomic exact-output USD₮ swaps into cNGN, IDRX, wARS, wBRL, wCOP, and wMXN on Textile FX v2, and settles directly to recipients.",
     image: `${base}/icon-512.png`,
     services: [
       { name: "web", endpoint: base },
+      { name: "docs", endpoint: `${base}/docs` },
+      { name: "proof", endpoint: `${base}/api/proof` },
       { name: "x402-verify", endpoint: `${base}/api/x402/verify`, version: "2.0" },
       { name: "x402-campaigns", endpoint: `${base}/api/x402/campaigns`, version: "2.0" },
       { name: "ledger", endpoint: `${base}/api/ledger` },
@@ -154,7 +156,7 @@ export function buildAgentCardManifest(params: {
     vire: {
       chainId: CELO_MAINNET_CHAIN_ID,
       vaultAddress: params.vaultAddress || null,
-      corridors: PRIMARY_CORRIDORS.map((c) => `${CORRIDORS[c].symbol} (${CORRIDORS[c].countryCode})`),
+      corridors: ALL_CORRIDORS.map((c) => `${CORRIDORS[c].symbol} (${CORRIDORS[c].countryCode})`),
       textileReactor: CELO_CONTRACTS.TEXTILE_LIMIT_ORDER_REACTOR,
     },
   };

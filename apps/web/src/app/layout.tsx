@@ -28,7 +28,7 @@ const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "https://usevire.xyz").repl
 const SITE_NAME = "Vire";
 const DEFAULT_TITLE = "Vire — Proof-of-Work & Exact Local FX Clearing on Celo";
 const DEFAULT_DESCRIPTION =
-  "Verify off-chain deliverables, enforce onchain VireVault limits, and settle exact local stablecoins (cNGN, wARS, wBRL, wMXN, IDRX) via Textile FX on Celo Mainnet.";
+  "Verify work or merchant orders, enforce onchain VireVault limits, and clear exact local stablecoins (cNGN, IDRX, wARS, wBRL, wCOP, wMXN) via atomic Textile FX swaps on Celo Mainnet.";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -57,6 +57,7 @@ export const metadata: Metadata = {
     "wARS",
     "wBRL",
     "wMXN",
+    "wCOP",
     "IDRX",
     "USDT",
     "x402",
@@ -125,9 +126,10 @@ export const metadata: Metadata = {
 
 const FOOTER_RAILS = [
   { symbol: "cNGN", label: "cNGN · Nigeria" },
+  { symbol: "IDRX", label: "IDRX · Indonesia" },
   { symbol: "wARS", label: "wARS · Argentina" },
   { symbol: "wBRL", label: "wBRL · Brazil" },
-  { symbol: "IDRX", label: "IDRX · Indonesia" },
+  { symbol: "wCOP", label: "wCOP · Colombia" },
   { symbol: "wMXN", label: "wMXN · Mexico" },
 ] as const;
 
@@ -203,8 +205,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                       <span>Vire</span>
                     </Link>
                     <p className="max-w-xs text-[13px] leading-[1.6] text-[#71717A]">
-                      Automated work verification, onchain spending limits, and exact local-currency
-                      payouts on Celo Mainnet.
+                      Non-custodial USD₮ vaults, automated verification, and atomic Textile FX
+                      local-currency payouts on Celo Mainnet.
                     </p>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-[12.5px] text-[#71717A]">
                       <a

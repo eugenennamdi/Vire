@@ -144,6 +144,7 @@ const TABS: Array<{
       { segments: [{ text: '  "name": ', tone: "type" }, { text: '"Vire",', tone: "string" }] },
       { segments: [{ text: '  "chainId": ', tone: "type" }, { text: "42220,", tone: "default" }] },
       { segments: [{ text: '  "agentId": ', tone: "type" }, { text: '"10116",', tone: "string" }] },
+      { segments: [{ text: '  "selfAgentId": ', tone: "type" }, { text: '"239",', tone: "string" }] },
       {
         segments: [
           { text: '  "settlementAgent": ', tone: "type" },
@@ -165,7 +166,7 @@ const TABS: Array<{
       {
         segments: [
           { text: '  "corridors": ', tone: "type" },
-          { text: '["cNGN", "wARS", "wBRL", "IDRX", "wMXN"]', tone: "string" },
+          { text: '["cNGN", "IDRX", "wARS", "wBRL", "wCOP", "wMXN"]', tone: "string" },
         ],
       },
       { segments: [{ text: "}", tone: "type" }] },
@@ -285,8 +286,8 @@ export function ProtocolProofBlock() {
             desc: "Campaign owners fund, pause, and withdraw anytime. The agent only sends capped payouts.",
           },
           {
-            title: "Exact Local Payouts",
-            desc: "Converts USDT into the exact local currency amount promised and returns leftover change.",
+            title: "Atomic Textile FX Swaps",
+            desc: "Single-transaction market-maker RFQ swaps convert USD₮ into exact local payouts with zero counterparty risk.",
           },
           {
             title: "Public Onchain Proof",

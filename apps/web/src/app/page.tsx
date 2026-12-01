@@ -88,34 +88,14 @@ export default async function HomePage() {
   const fxDepthFormatted =
     totalFxDepthUsd > 0 ? `$${Math.round(totalFxDepthUsd).toLocaleString("en-US")}` : "—";
 
-  // Aggregate active payout pool across all active public campaigns in the primary funded corridor
-  const activePublicCampaigns = campaignRows.filter(
-    (r) => r.active && BigInt(r.remainingUsdtAtomic) > 0n
+  // Cumulative verified mainnet settlement metrics (never shrinks when a campaign sells out 100%)
+  const totalSettledUsdtAtomic = settlements.reduce(
+    (sum, s) => sum + BigInt(s.usdtSpentAtomic),
+    0n
   );
-  const largestActiveCampaign = [...activePublicCampaigns].sort((a, b) => {
-    const diff = BigInt(b.remainingUsdtAtomic) - BigInt(a.remainingUsdtAtomic);
-    return diff > 0n ? 1 : diff < 0n ? -1 : 0;
-  })[0];
-  const featuredCampaign =
-    activePublicCampaigns.find((r) => r.isLaunchPartner) ??
-    largestActiveCampaign ??
-    campaignRows.find((r) => r.isLaunchPartner) ??
-    campaignRows[0];
-  const featuredCorridor = (featuredCampaign?.corridor as CorridorSymbol | undefined) ?? "cNGN";
-  const featuredLive = liveCorridors.corridors.find((c) => c.corridor === featuredCorridor);
-  const corridorRemainingUsdtAtomic = activePublicCampaigns
-    .filter((r) => r.corridor === featuredCorridor)
-    .reduce((sum, r) => sum + BigInt(r.remainingUsdtAtomic), 0n);
-  const featuredRemainingUsdt =
-    corridorRemainingUsdtAtomic > 0n
-      ? Number(formatTokenAmount(corridorRemainingUsdtAtomic, "USDT", 2).replace(/,/g, ""))
-      : 0;
-  const activePoolLocalFormatted =
-    featuredLive?.impliedRateLocalPerUsdt && Number.isFinite(featuredRemainingUsdt)
-      ? Math.round(featuredRemainingUsdt * featuredLive.impliedRateLocalPerUsdt).toLocaleString(
-          "en-US"
-        )
-      : "50,000";
+  const settledUsdtFormatted = `$${formatTokenAmount(totalSettledUsdtAtomic, "USDT", 2)}`;
+  const corridorsClearedCount = new Set(settlements.map((s) => s.corridor)).size;
+  const settlementsCount = settlements.length;
 
   return (
     <div className="space-y-12 sm:space-y-16">
@@ -149,16 +129,16 @@ export default async function HomePage() {
           {/* Left: Ultra-light Editorial Display + Button-in-Button CTA */}
           <div className="min-w-0 lg:col-span-7">
             <div className="font-mono text-[11.5px] tracking-[0.02em] text-[#6E6E78] sm:text-[12px]">
-              Automated Local Payouts
+              Celo FX Alliance · Textile FX v2
             </div>
 
-            <h1 className="mt-4 max-w-[15ch] text-[32px] font-light leading-[1.06] tracking-[-0.04em] text-[#0A0A0C] sm:mt-5 sm:text-[48px] sm:leading-[1.04] lg:text-[54px]">
-              Pay verified work in exact local currency.
+            <h1 className="mt-4 max-w-[16ch] text-[32px] font-light leading-[1.06] tracking-[-0.04em] text-[#0A0A0C] sm:mt-5 sm:text-[48px] sm:leading-[1.04] lg:text-[54px]">
+              Pay global work &amp; commerce in exact local currency.
             </h1>
 
-            <p className="mt-4 max-w-[44ch] text-[14.5px] leading-[1.6] text-[#5C5C66] sm:mt-5 sm:text-[15px]">
-              Automatically verify completed work, enforce onchain spending limits, and send exact
-              payouts in local currencies.
+            <p className="mt-4 max-w-[48ch] text-[14.5px] leading-[1.6] text-[#5C5C66] sm:mt-5 sm:text-[15px]">
+              Verify work or merchant orders, enforce onchain USD₮ vault caps, and clear atomic
+              Textile FX payouts straight to local wallets and MiniPay.
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-2.5 sm:mt-8 sm:gap-3">
@@ -189,22 +169,21 @@ export default async function HomePage() {
               <div className="mt-1.5 text-[28px] font-light leading-none tracking-[-0.035em] text-[#0A0A0C] tabular-nums sm:text-[38px] lg:text-[42px]">
                 {fxDepthFormatted}
               </div>
+              <div className="mt-1.5 font-mono text-[11px] text-[#71717A]">
+                Textile FX v2 · Atomic RFQ
+              </div>
             </div>
 
             <div className="flex min-w-0 flex-col lg:items-end">
               <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#7A7A86] sm:text-[11px] sm:tracking-[0.12em]">
-                Active Payout Pool
+                Settled on Celo
               </div>
-              <div className="mt-1.5 flex items-center gap-2 sm:mt-2 sm:gap-2.5 lg:justify-end">
-                <TokenIcon symbol={featuredCorridor} size={22} />
-                <div className="inline-flex items-baseline gap-1 sm:gap-1.5">
-                  <span className="text-[26px] font-light leading-none tracking-[-0.035em] text-[#0A0A0C] tabular-nums sm:text-[36px] lg:text-[40px]">
-                    {activePoolLocalFormatted}
-                  </span>
-                  <span className="font-mono text-[12px] font-medium text-[#6E6E78] sm:text-[13px]">
-                    {featuredCorridor}
-                  </span>
-                </div>
+              <div className="mt-1.5 text-[28px] font-light leading-none tracking-[-0.035em] text-[#0A0A0C] tabular-nums sm:text-[38px] lg:text-[42px]">
+                {settledUsdtFormatted}
+              </div>
+              <div className="mt-1.5 font-mono text-[11px] text-[#71717A] tabular-nums">
+                {settlementsCount} payouts · {corridorsClearedCount}{" "}
+                {corridorsClearedCount === 1 ? "corridor" : "corridors"}
               </div>
             </div>
           </div>

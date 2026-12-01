@@ -54,15 +54,15 @@ interface ScenarioConfig {
 const SCENARIOS: ScenarioConfig[] = [
   {
     id: "cNGN",
-    slug: "launch-partner-blackfriday-cngn",
+    slug: "swot-gadgets-ember-sales-instant-cashback-0b596",
     corridor: "cNGN",
     tokenName: "Compliant Naira",
-    useCaseLabel: "Creator promo payout",
-    deliverableLabel: "Original product review post on X with live store link and campaign tag",
-    deliverableUrl: "https://x.com/creator_ng/status/189241038492014",
-    reviewCostLabel: "Automated check ($0.005)",
-    localAmount: "2,500",
-    fallbackUsdt: "1.73",
+    useCaseLabel: "Merchant cashback",
+    deliverableLabel: "Verified SWOT Gadgets retail order voucher redeemed in 1 click",
+    deliverableUrl: "https://usevire.xyz/c/swot-gadgets-ember-sales-instant-cashback-0b596",
+    reviewCostLabel: "Voucher + onchain audit ($0.01)",
+    localAmount: "10,000",
+    fallbackUsdt: "6.92",
     offrampRail: "MiniPay Bank Transfer (via USDT) · Celo Exchanges",
   },
   {
@@ -138,6 +138,13 @@ const ALL_CORRIDOR_META: Record<
     decimals: 2,
     fiat: "IDR",
   },
+  wCOP: {
+    name: "Colombian Peso",
+    country: "Colombia",
+    rail: "Ripio Portal (PSE)",
+    decimals: 18,
+    fiat: "COP",
+  },
   wMXN: {
     name: "Mexican Peso",
     country: "Mexico",
@@ -147,7 +154,7 @@ const ALL_CORRIDOR_META: Record<
   },
 };
 
-const DISPLAY_CORRIDORS = ["cNGN", "wARS", "wBRL", "IDRX", "wMXN"] as const;
+const DISPLAY_CORRIDORS = ["cNGN", "wARS", "wBRL", "IDRX", "wCOP", "wMXN"] as const;
 
 function formatCompactUsd(raw: string | null | undefined): string {
   if (!raw) return "—";
@@ -225,10 +232,14 @@ export function ClearingInspector({
 
   const isBlocked = mode === "blocked";
   const localAmountDisplay = matchedCampaign?.stage1RewardFormatted ?? scenario.localAmount;
-  const usdtCostDisplay = liveQuote?.sampleTakerPaysUsdtFormatted
-    ? Number(liveQuote.sampleTakerPaysUsdtFormatted).toFixed(2)
-    : scenario.fallbackUsdt;
   const impliedRate = liveQuote?.impliedRateLocalPerUsdt ?? null;
+  const localAmountNum = Number(localAmountDisplay.replace(/,/g, ""));
+  const usdtCostDisplay =
+    impliedRate && impliedRate > 0 && Number.isFinite(localAmountNum) && localAmountNum > 0
+      ? (localAmountNum / impliedRate).toFixed(2)
+      : liveQuote?.sampleTakerPaysUsdtFormatted
+        ? Number(liveQuote.sampleTakerPaysUsdtFormatted).toFixed(2)
+        : scenario.fallbackUsdt;
   const makerDepth = liveQuote?.maxSellUsdtFormatted ?? null;
 
   const maxSpreadPct = ((matchedCampaign?.maxSpreadBps ?? 250) / 100)
@@ -611,7 +622,7 @@ export function ClearingInspector({
               Live exchange rates
             </h2>
             <p className="mt-1 text-[14px] text-[#71717A]">
-              Real-time local currency rates on Celo Mainnet
+              Real-time Textile FX v2 market-maker RFQ rates on Celo Mainnet
               {totalDepthUsd > 0 ? ` · ${formatCompactUsd(String(totalDepthUsd))} available liquidity` : ""}.
             </p>
           </div>

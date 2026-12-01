@@ -59,6 +59,9 @@ describe("packages/celo-infra security & protocol guards", () => {
     expect(card.registrations?.[0]?.agentRegistry).toBe(
       `eip155:42220:${CELO_CONTRACTS.ERC8004_IDENTITY_REGISTRY}`
     );
+    expect(card.vire.corridors).toContain("wCOP (CO)");
+    expect(card.services.some((s) => s.name === "docs" && s.endpoint.endsWith("/docs"))).toBe(true);
+    expect(card.services.some((s) => s.name === "proof" && s.endpoint.endsWith("/api/proof"))).toBe(true);
 
     const fb = buildGiveFeedbackCall({
       agentId: 42n,

@@ -329,17 +329,31 @@ const { attestation, signature } = await res.json();`;
                     Layer 3
                   </div>
                   <h3 className="text-[15px] font-medium text-[#0A0A0C]">
-                    Exact-output FX &amp; x402
+                    Atomic Textile FX &amp; x402
                   </h3>
                   <p className="text-[13px] leading-relaxed text-[#52525B]">
-                    Textile FX v2 quotes and settles exact local payouts (e.g.{" "}
-                    <span className="font-mono text-[12px] text-[#0A0A0C]">10,000 cNGN</span>).
-                    External apps and agents can also buy verification + FX quotes per call via{" "}
+                    Textile FX v2 runs a competitive market-maker RFQ auction that clears exact local
+                    payouts (e.g.{" "}
+                    <span className="font-mono text-[12px] text-[#0A0A0C]">10,000 cNGN</span>) in a
+                    single atomic transaction with zero counterparty risk. External agents can also
+                    buy verification + live FX quotes via{" "}
                     <code className="font-mono text-[12px] text-[#0A0A0C]">HTTP 402</code>.
                   </p>
                 </div>
               </div>
             </Card>
+
+            <p className="text-[13.5px] leading-relaxed text-[#52525B]">
+              <strong className="font-medium text-[#0A0A0C]">Celo FX Alliance alignment:</strong>{" "}
+              Vire unites standardized non-custodial{" "}
+              <code className="font-mono text-[12.5px] text-[#0A0A0C]">USD₮</code> treasury reserves
+              (<code className="font-mono text-[12.5px] text-[#0A0A0C]">VireVault v2</code>) with
+              live Celo FX Alliance rails — Textile FX,{" "}
+              <code className="font-mono text-[12.5px] text-[#0A0A0C]">cNGN</code>,{" "}
+              <code className="font-mono text-[12.5px] text-[#0A0A0C]">IDRX</code>, Ripio{" "}
+              <code className="font-mono text-[12.5px] text-[#0A0A0C]">wFIAT</code>, and Opera
+              MiniPay — for frictionless freelancer payouts and SMB merchant settlement.
+            </p>
           </section>
 
           <hr className="border-black/[0.06]" />
