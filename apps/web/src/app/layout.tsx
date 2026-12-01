@@ -265,6 +265,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                           Developer console
                         </Link>
                       </li>
+                      <li>
+                        <Link href="/docs" className="inline-block py-0.5 transition-colors hover:text-[#0A0A0C]">
+                          Documentation
+                        </Link>
+                      </li>
                     </ul>
                   </nav>
 
@@ -325,6 +330,16 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                           className="inline-flex items-center gap-1 py-0.5 transition-colors hover:text-[#0A0A0C]"
                         >
                           Live FX JSON <ArrowUpRight className="h-3 w-3" />
+                        </a>
+                      </li>
+                      <li>
+                        <a
+                          href="/api/proof"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 py-0.5 transition-colors hover:text-[#0A0A0C]"
+                        >
+                          Proof JSON <ArrowUpRight className="h-3 w-3" />
                         </a>
                       </li>
                     </ul>

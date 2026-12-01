@@ -17,6 +17,7 @@ export async function GET() {
 
 ## Identities & Onchain Contracts (Celo Mainnet 42220)
 - Live App: ${base}
+- Technical Docs: ${base}/docs
 - VireVault v2 (non-custodial verified Solidity vault): ${vault}
 - Settlement Agent EOA: 0x8ba43426D57E55C51c4fe7C4F8a68Df3bf008089
 - ERC-8004 Identity Registry: ${CELO_CONTRACTS.ERC8004_IDENTITY_REGISTRY} (Agent #${erc8004Id})
