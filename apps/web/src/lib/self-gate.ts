@@ -6,7 +6,7 @@ import {
 import { type PolicyRuleCode } from "@vire/shared";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Address, Hex } from "viem";
-import { ensureDatabaseReady, getDb, schema } from "@/db";
+import { ensureDatabaseReady, getDb, schema } from "../db";
 import { getPublicClient } from "./runtime";
 
 export interface SelfPublicSummary {
@@ -85,6 +85,8 @@ export async function evaluateCampaignSelfHumanGate(params: {
   selfMinAge: number;
   maxPayoutsPerRecipient: number;
   excludeSubmissionId?: string;
+  /** Optional identity resolver override for deterministic unit/integration tests. */
+  getIdentity?: (wallet: Address) => Promise<SelfAgentStatus>;
 }): Promise<CampaignSelfGateResult> {
   if (!params.requireSelfHuman) {
     return {
@@ -97,10 +99,12 @@ export async function evaluateCampaignSelfHumanGate(params: {
 
   let identity: SelfAgentStatus;
   try {
-    identity = await getSelfAgentIdentity({
-      publicClient: getPublicClient(),
-      agentAddress: params.contributorWallet,
-    });
+    identity = params.getIdentity
+      ? await params.getIdentity(params.contributorWallet)
+      : await getSelfAgentIdentity({
+          publicClient: getPublicClient(),
+          agentAddress: params.contributorWallet,
+        });
   } catch {
     return {
       enforced: true,

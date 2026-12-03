@@ -531,20 +531,6 @@ console.log(await res.json());`;
                   { value: "cngn", label: "cNGN", icon: <TokenIcon symbol="cNGN" size={15} /> },
                 ]}
               />
-              <button
-                type="button"
-                onClick={() => setX402RequireSelf((prev) => !prev)}
-                className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-mono text-[11.5px] font-medium transition-all",
-                  x402RequireSelf
-                    ? "bg-[#0A0A0C] text-white"
-                    : "bg-white text-[#52525B] ring-1 ring-black/[0.09] hover:text-[#0A0A0C]"
-                )}
-                title="Enforce signed Self Agent ID human proof before x402 settlement"
-              >
-                <ShieldCheck weight={x402RequireSelf ? "fill" : "regular"} className="h-3.5 w-3.5" />
-                Self Gate {x402RequireSelf ? "ON" : "OFF"}
-              </button>
               <Button
                 size="sm"
                 variant="outlineStrong"
@@ -572,6 +558,60 @@ console.log(await res.json());`;
           </div>
 
           <div className="space-y-5 p-4 sm:p-6">
+            <div
+              className={cn(
+                "flex items-center justify-between gap-3 rounded-2xl px-4 py-3 transition-all duration-200",
+                x402RequireSelf
+                  ? "bg-white ring-1 ring-[#0A0A0C]/20 shadow-[0_1px_2px_rgba(10,10,12,0.05)]"
+                  : "bg-[#FAFAFB] ring-1 ring-black/[0.07] hover:bg-white hover:ring-black/[0.12]"
+              )}
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className={cn(
+                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+                    x402RequireSelf
+                      ? "bg-[#0A0A0C] text-white"
+                      : "bg-white text-[#52525B] shadow-[0_0_0_1px_rgba(10,10,12,0.08)]"
+                  )}
+                >
+                  <ShieldCheck weight={x402RequireSelf ? "fill" : "regular"} className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-medium text-[#0A0A0C]">
+                      Self Agent ID Gate
+                    </span>
+                    <Badge tone={x402RequireSelf ? "ink" : "neutral"}>
+                      {x402RequireSelf ? "?requireSelf=true" : "Optional"}
+                    </Badge>
+                  </div>
+                  <p className="text-[12px] text-[#71717A]">
+                    Verify signed Self human proof on Celo before x402 payment settlement.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={x402RequireSelf}
+                aria-label="Require Self Agent ID before x402 payment"
+                onClick={() => setX402RequireSelf((prev) => !prev)}
+                className={cn(
+                  "inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0C]/30 focus-visible:ring-offset-2",
+                  x402RequireSelf ? "bg-[#0A0A0C]" : "bg-black/[0.13] hover:bg-black/[0.18]"
+                )}
+              >
+                <span
+                  className={cn(
+                    "block h-5 w-5 rounded-full bg-white shadow-[0_1px_2px_rgba(10,10,12,0.24)] transition-transform duration-200 ease-[var(--ease-out)]",
+                    x402RequireSelf ? "translate-x-5" : "translate-x-0"
+                  )}
+                />
+              </button>
+            </div>
+
             <div>
               <label className="mb-1.5 block font-mono text-[11.5px] text-[#71717A]">
                 Deliverable URL to verify

@@ -1139,49 +1139,79 @@ function ClaimFlowInner({
               </div>
             )}
 
-            {activeCampaign?.requireSelfHuman && (
-              <div className="mt-4 rounded-xl border border-black/[0.08] bg-[#FAFAFB] px-3.5 py-3 text-[12.5px]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-[#0A0A0C]">
-                    <ShieldCheck weight="fill" className="h-4 w-4 text-[#0A0A0C]" />
-                    Self Proof-of-Human required
-                    {activeCampaign.selfMinAge ? ` (${activeCampaign.selfMinAge}+)` : ""}
-                  </span>
-                  {!isSignedIn ? (
-                    <Badge tone="outline">Sign in to check</Badge>
-                  ) : isCheckingSelf ? (
-                    <Badge tone="neutral">Checking Celo…</Badge>
-                  ) : selfStatusData?.verified &&
-                    (!activeCampaign.selfMinAge ||
-                      (selfStatusData.olderThan ?? 0) >= activeCampaign.selfMinAge) ? (
-                    <Badge tone="positive">
-                      <Check weight="bold" className="h-3 w-3" />
-                      Self Agent #{selfStatusData.agentId} · Fresh
-                      {selfStatusData.olderThan ? ` · ${selfStatusData.olderThan}+` : ""}
-                    </Badge>
-                  ) : selfStatusData?.registered && !selfStatusData.isProofFresh ? (
-                    <Badge tone="destructive">Proof expired</Badge>
-                  ) : (
-                    <Badge tone="neutral">Not verified on Self</Badge>
+            {activeCampaign?.requireSelfHuman && (() => {
+              const selfReady = Boolean(
+                selfStatusData?.verified &&
+                  (!activeCampaign.selfMinAge ||
+                    (selfStatusData.olderThan ?? 0) >= activeCampaign.selfMinAge)
+              );
+              return (
+                <div
+                  className={cn(
+                    "mt-4 rounded-2xl p-4 transition-all",
+                    selfReady
+                      ? "bg-white ring-1 ring-[#16A34A]/25 shadow-[0_1px_2px_rgba(10,10,12,0.04)]"
+                      : "bg-[#FAFAFB] ring-1 ring-black/[0.08]"
                   )}
-                </div>
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span
+                        className={cn(
+                          "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]",
+                          selfReady
+                            ? "bg-[#16A34A]/[0.10] text-[#15803D]"
+                            : "bg-white text-[#0A0A0C] shadow-[0_0_0_1px_rgba(10,10,12,0.08),0_1px_2px_rgba(10,10,12,0.04)]"
+                        )}
+                      >
+                        <ShieldCheck weight="fill" className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[13px] font-medium text-[#0A0A0C]">
+                          Self Proof-of-Human required
+                          {activeCampaign.selfMinAge ? ` (${activeCampaign.selfMinAge}+)` : ""}
+                        </div>
+                        <p className="text-[12px] leading-relaxed text-[#52525B]">
+                          {!isSignedIn
+                            ? "Sign in to verify your wallet against Celo's SelfAgentRegistry."
+                            : isCheckingSelf
+                              ? "Checking live human proof freshness on Celo Mainnet…"
+                              : selfReady
+                                ? `Verified human proof active — 1 payout per unique human across wallets.`
+                                : selfStatusData?.registered && !selfStatusData.isProofFresh
+                                  ? `Self Agent #${selfStatusData.agentId} proof lapsed — refresh before claiming.`
+                                  : selfStatusData?.verified &&
+                                      activeCampaign.selfMinAge &&
+                                      (selfStatusData.olderThan ?? 0) < activeCampaign.selfMinAge
+                                    ? `Requires ZK age ${activeCampaign.selfMinAge}+ on SelfAgentRegistry.`
+                                    : "This wallet does not hold a fresh Self human proof yet."}
+                        </p>
+                      </div>
+                    </div>
 
-                {isSignedIn &&
-                  !isCheckingSelf &&
-                  !(
-                    selfStatusData?.verified &&
-                    (!activeCampaign.selfMinAge ||
-                      (selfStatusData.olderThan ?? 0) >= activeCampaign.selfMinAge)
-                  ) && (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#52525B]">
-                      <span>
-                        {selfStatusData?.registered && !selfStatusData.isProofFresh
-                          ? `Self Agent #${selfStatusData.agentId} proof lapsed — refresh before claiming.`
-                          : selfStatusData?.verified &&
-                              activeCampaign.selfMinAge &&
-                              (selfStatusData.olderThan ?? 0) < activeCampaign.selfMinAge
-                            ? `This campaign requires ZK age ${activeCampaign.selfMinAge}+ on SelfAgentRegistry.`
-                            : "One payout per unique human across wallets & agents (checked live on Celo Mainnet)."}
+                    <div className="flex shrink-0 items-center gap-2">
+                      {!isSignedIn ? (
+                        <Badge tone="outline">Sign in</Badge>
+                      ) : isCheckingSelf ? (
+                        <Badge tone="neutral">Checking…</Badge>
+                      ) : selfReady ? (
+                        <Badge tone="positive">
+                          <Check weight="bold" className="h-3 w-3" />
+                          Self #{selfStatusData?.agentId} · Fresh
+                          {selfStatusData?.olderThan ? ` · ${selfStatusData.olderThan}+` : ""}
+                        </Badge>
+                      ) : selfStatusData?.registered && !selfStatusData.isProofFresh ? (
+                        <Badge tone="destructive">Proof expired</Badge>
+                      ) : (
+                        <Badge tone="neutral">Not verified</Badge>
+                      )}
+                    </div>
+                  </div>
+
+                  {isSignedIn && !isCheckingSelf && !selfReady && (
+                    <div className="mt-3 flex items-center justify-between border-t border-black/[0.06] pt-2.5 text-[12px]">
+                      <span className="text-[#71717A]">
+                        1 payout per unique human · zero PII stored
                       </span>
                       <a
                         href={
@@ -1192,13 +1222,14 @@ function ClaimFlowInner({
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 font-medium text-[#0A0A0C] underline underline-offset-2"
                       >
-                        {selfStatusData?.reauthUrl ? "Refresh Self proof" : "Verify via Self"}
+                        {selfStatusData?.reauthUrl ? "Refresh proof" : "Verify with Self"}
                         <ArrowUpRight className="h-3 w-3" />
                       </a>
                     </div>
                   )}
-              </div>
-            )}
+                </div>
+              );
+            })()}
           </Card>
 
           {/* Step 2: Work Proof Form */}

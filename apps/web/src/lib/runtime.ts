@@ -26,7 +26,7 @@ import { TextileClient } from "@vire/textile";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { erc20Abi, getAddress, isAddress, parseAbiItem, type Address, type Hash, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { ensureDatabaseReady, getDb, schema, withSettlementAgentLock } from "@/db";
+import { ensureDatabaseReady, getDb, schema, withSettlementAgentLock } from "../db";
 
 export { withSettlementAgentLock };
 

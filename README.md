@@ -91,14 +91,40 @@ Vire has settled live Celo Mainnet transactions across **100% (`5 / 5`) of every
 
 ---
 
+## Self Agent ID: Proof-of-Human Sybil Gate & Verified `x402` API
+
+Public payout pools and autonomous APIs are prime targets for multi-wallet Sybil farming and bot abuse. Vire integrates **Self Agent ID** (`SelfAgentRegistry` at [`0xaC3DF9ABf80d0F5c020C06B04Cced27763355944`](https://celoscan.io/address/0xaC3DF9ABf80d0F5c020C06B04Cced27763355944) on Celo Mainnet) directly into **both** who gets paid from campaign pools and who gets served on Vire's paid `x402` oracle — with **zero PII stored**:
+
+### 1. Opt-In Campaign Proof-of-Human Sybil Gate (`/create` · `/c/[slug]` · `/manage`)
+- **One toggle when launching a campaign:** In [usevire.xyz/create](https://usevire.xyz/create), campaign owners can switch on **Self Proof-of-Human** (optional; defaults `OFF` so zero-friction retail pilots like SWOT Gadgets remain completely unobstructed) with an optional ZK minimum-age check (**Any age**, **18+**, or **21+**).
+- **Enforced across all 3 payout modes (`voucher`, `manual`, `auto`):** Before locking a voucher, queuing manual review, or spending `$0.01` on `@celo/buy`, Vire verifies the claimer's live status on Celo Mainnet `SelfAgentRegistry`:
+  1. `isVerifiedAgent(agentKey)` **and** `hasHumanProof(agentId)`
+  2. `isProofFresh(agentId)` (expired proofs are rejected fail-closed with a direct Self refresh link — never relying on bare `isVerifiedAgent`)
+  3. `getProofProvider(agentId) === selfProofProvider()` (official Self Protocol attestation provenance)
+  4. `getAgentCredentials(agentId).olderThan >= selfMinAge` (when `18+` or `21+` is set; zero personal attributes stored)
+  5. **1 payout per unique human across wallets & agents:** Derives an irreversible app-scoped hash `keccak256("vire:self-human-v1:" + getHumanNullifier(agentId))` and enforces campaign payout caps across all wallets/sibling agents of the same human — re-checked at manual approval time and inside `withSettlementAgentLock` + Policy Gate Rules 8 & 9 (`SELF_HUMAN_VERIFICATION`, `UNIQUE_SELF_HUMAN`).
+- **Full transparency:** Blocked unverified or duplicate-human attempts are recorded before vault release and displayed in [usevire.xyz/ledger](https://usevire.xyz/ledger) → **Blocked**; verified payouts display a `Self #ID` badge.
+
+### 2. Self-Verified `x402` Oracle (`POST /api/x402/verify?requireSelf=true`)
+- **Gated before payment:** External agents calling `POST /api/x402/verify?requireSelf=true` (and optional `&minAge=18|21`) sign requests using the exact `@selfxyz/agent-sdk` v0.3 scheme (`x-self-agent-signature`, `x-self-agent-timestamp`, `x-self-agent-address` over `keccak256(timestamp + METHOD + canonicalUrl + keccak256(rawBody))`).
+- **Cryptographic recovery + distributed replay protection:** Vire recovers the signer strictly from the EIP-191 signature (never trusting headers), checks live Celo Mainnet freshness/provider/age, and consumes the signature digest atomically in Turso (`self_replay_guards`) **before** `withX402` settles `$0.05 USDT` — rejecting unverified bots (`401`/`403`) and replayed signatures (`401 REPLAYED_SIGNATURE`) upfront.
+- **Live Celo Mainnet proof:**
+  - **Live Self Agent `#239` status:** [`GET /api/self/status`](https://usevire.xyz/api/self/status) (`verified: true`, `isProofFresh: true`, `olderThan: 18`, `providerMatchesSelf: true`, expires `2027-11-29`)
+  - **Live Self-signed + `x402`-paid (`$0.05 USDT`) mainnet tx:** [`0xddf485973c525dcb85ea3c348ffe4c6a34b3f9aca95b8b7904910fa3ea8e0697`](https://celoscan.io/tx/0xddf485973c525dcb85ea3c348ffe4c6a34b3f9aca95b8b7904910fa3ea8e0697) (logged with `Self #239` in [`/ledger` → API](https://usevire.xyz/ledger))
+  - **Interactive playground:** Toggle **Self Agent ID Gate** ON in [usevire.xyz/console](https://usevire.xyz/console) to probe live `HTTP 401` rejection or execute a Self-signed + `x402`-paid verification directly from a Celo wallet.
+
+---
+
 ## Protocol Architecture
 
 ```mermaid
 flowchart LR
-    ORG["Campaign Creator<br/>(/create · /manage)"] -->|"Fund in 9 Celo Tokens<br/>(Auto-Swap to USDT)"| VAULT["VireVault v2<br/>(Non-Custodial USDT Treasury)"]
-    USER["Recipient / Shopper<br/>(MiniPay · Privy · EIP-191)"] -->|"Redeem Single-Use Voucher<br/>or Submit Proof URL"| WEB["Next.js 15 App<br/>(apps/web)"]
+    ORG["Campaign Creator<br/>(/create · /manage)"] -->|"Fund in 9 Celo Tokens<br/>+ Optional Self Human Gate"| VAULT["VireVault v2<br/>(Non-Custodial USDT Treasury)"]
+    USER["Recipient / Shopper<br/>(MiniPay · Privy · Self ID)"] -->|"Redeem Single-Use Voucher<br/>or Submit Proof URL"| WEB["Next.js 15 App<br/>(apps/web)"]
+    WEB -->|"Opt-In Self Gate:<br/>isProofFresh + Nullifier + 18+/21+"| SELF["SelfAgentRegistry<br/>(Celo Mainnet · Zero PII)"]
     WEB -->|"AI Mode: Paid x402 Call"| BUY["Celo buy Gateway<br/>(TikHub + Chainstack RPC)"]
-    BUY -->|"Verdict + Receipt"| GATE["Deterministic 7-Rule<br/>Policy Gate (@vire/agent)"]
+    BUY -->|"Verdict + Receipt"| GATE["Deterministic Policy Gate<br/>(7 Core + 2 Self Rules)"]
+    SELF -->|"Human Proof + Cap Check"| GATE
     WEB -->|"Voucher HMAC Check<br/>or Creator Approval"| GATE
     GATE -->|"Reject -> Blocked Ledger"| DB[("Drizzle + Turso/LibSQL<br/>Public Audit Ledger")]
     GATE -->|"Pass -> Distributed Lease<br/>+ releaseForSettlement()"| VAULT
@@ -108,7 +134,7 @@ flowchart LR
     AGENT -->|"Local Payout + 0.25 CELO Gas<br/>(cNGN · IDRX · wARS · wBRL · wCOP)"| USER
     AGENT -->|"recordSettlementReceipt() + Dust/Rollback Refund"| VAULT
     USER -->|"1-Click Local->USDT Textile Swap<br/>MiniPay / Ripio / IDRX Cash-Out + giveFeedback()"| ERC8004["ERC-8004 Reputation<br/>(3 Wallets · 96/100 Avg)"]
-    EXT["External AI Agents & Apps"] -->|"HTTP 402 Paid Requests<br/>($0.05 USDT or cNGN)"| X402["POST /api/x402/verify<br/>POST /api/x402/campaigns"]
+    EXT["External AI Agents & Apps"] -->|"Self-Signed + HTTP 402<br/>($0.05 USDT or cNGN)"| X402["POST /api/x402/verify?requireSelf=true<br/>POST /api/x402/campaigns"]
 ```
 
 ---
@@ -184,7 +210,7 @@ All addresses and token decimals are defined once in [`packages/shared/src/token
 pnpm install
 pnpm build
 pnpm typecheck
-pnpm test               # 60/60 Vitest unit, Self signing/policy & distributed-lock concurrency tests
+pnpm test               # 64/64 Vitest unit, Self signing/Sybil DB gate & distributed-lock concurrency tests
 forge install --root contracts --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts
 pnpm test:contracts     # Foundry unit + 256-run fuzz + 2,048-call stateful invariant suite
 ```
@@ -210,7 +236,7 @@ curl -i -X POST "https://usevire.xyz/api/x402/verify?requireSelf=true&minAge=18"
 # 3. Or toggle "Self Gate ON" in https://usevire.xyz/console to probe & pay with any Self-verified Celo wallet
 ```
 
-### 3. Local Development
+### 4. Local Development
 
 ```bash
 cp .env.example .env
@@ -227,9 +253,9 @@ Vire/
 ├── contracts/          # Foundry: VireVault.sol (v2), unit/fuzz/stateful invariant tests, Celo Mainnet deploy script
 ├── packages/
 │   ├── shared/         # Canonical 8-token / 9-funding-token registry, 6 corridor configs, ERC-8021 helper, ABIs
-│   ├── celo-infra/     # sendTaggedTx() (ERC-8021), CIP-64 fee abstraction, ERC-8004 client, Celo buy client
+│   ├── celo-infra/     # sendTaggedTx() (ERC-8021), CIP-64 fee abstraction, ERC-8004 client, Self Agent ID verifier & signer, Celo buy client
 │   ├── textile/        # Textile FX v2 RFQ client (exact-output buyAmount, 75s+ timeout, /rfq/levels fallback, max-4 semaphore)
-│   └── agent/          # SSRF-guarded fetcher, paid buy verifier, 7-rule Policy Gate, SettlementOrchestrator
+│   └── agent/          # SSRF-guarded fetcher, paid buy verifier, 9-rule Policy Gate (7 core + 2 Self), SettlementOrchestrator
 ├── apps/web/           # Next.js 15 App Router, Drizzle + Turso/SQLite, Privy + MiniPay, @x402/next, /docs, /ledger, /console
 ├── scripts/            # verify-mainnet.ts (zero-key judge audit), doctor.ts, register-agent.ts, seed-campaigns.ts
 ├── JUDGES.md           # 30-second judge verification & scorecard guide

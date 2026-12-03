@@ -1099,65 +1099,127 @@ export default function CreateCampaignPage() {
               )}
 
               {/* Optional Self Agent ID Proof-of-Human Sybil Gate */}
-              <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-4 space-y-3">
-                <label className="flex cursor-pointer items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <ShieldCheck
-                      weight={requireSelfHuman ? "fill" : "regular"}
-                      className={cn(
-                        "mt-0.5 h-4 w-4 shrink-0",
-                        requireSelfHuman ? "text-[#0A0A0C]" : "text-[#71717A]"
-                      )}
-                    />
-                    <div className="space-y-0.5">
-                      <span className="block text-[13px] font-medium text-[#0A0A0C]">
-                        Require Self Proof-of-Human (optional)
-                      </span>
-                      <span className="block text-[12px] leading-relaxed text-[#52525B]">
-                        Verify claimers on-chain via Celo&apos;s SelfAgentRegistry (fresh human proof,
-                        enforces 1 payout per unique human across wallets &amp; agents, zero PII).
-                      </span>
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={requireSelfHuman}
-                    onChange={(e) => {
-                      const next = e.target.checked;
+              <div
+                className={cn(
+                  "rounded-2xl p-4 transition-all duration-200 ease-[var(--ease-out)]",
+                  requireSelfHuman
+                    ? "bg-white ring-1 ring-[#0A0A0C]/20 shadow-[0_1px_3px_rgba(10,10,12,0.06)]"
+                    : "bg-[#FAFAFB] ring-1 ring-black/[0.07] hover:bg-white hover:ring-black/[0.12]"
+                )}
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      const next = !requireSelfHuman;
                       setRequireSelfHuman(next);
                       if (!next) setSelfMinAge(0);
                     }}
-                    className="mt-1 h-4 w-4 shrink-0 rounded border-black/20 accent-[#0A0A0C]"
-                  />
-                </label>
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        const next = !requireSelfHuman;
+                        setRequireSelfHuman(next);
+                        if (!next) setSelfMinAge(0);
+                      }
+                    }}
+                    className="flex min-w-0 flex-1 cursor-pointer items-start gap-3.5 text-left"
+                  >
+                    <span
+                      className={cn(
+                        "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] transition-all duration-200",
+                        requireSelfHuman
+                          ? "bg-[#0A0A0C] text-white shadow-[0_1px_2px_rgba(10,10,12,0.18)]"
+                          : "bg-white text-[#52525B] shadow-[0_0_0_1px_rgba(10,10,12,0.08),0_1px_2px_rgba(10,10,12,0.04)]"
+                      )}
+                    >
+                      <ShieldCheck
+                        weight={requireSelfHuman ? "fill" : "regular"}
+                        className="h-[18px] w-[18px]"
+                      />
+                    </span>
+
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13.5px] font-medium tracking-[-0.01em] text-[#0A0A0C]">
+                          Self Proof-of-Human
+                        </span>
+                        <Badge tone={requireSelfHuman ? "ink" : "neutral"}>
+                          {requireSelfHuman ? "Active" : "Optional"}
+                        </Badge>
+                      </div>
+                      <p className="text-[12.5px] leading-[1.5] text-[#52525B]">
+                        Block bots and multi-wallet farming — verify one real human per payout on
+                        Celo with Self.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={requireSelfHuman}
+                    aria-label="Require Self Proof-of-Human"
+                    onClick={() => {
+                      const next = !requireSelfHuman;
+                      setRequireSelfHuman(next);
+                      if (!next) setSelfMinAge(0);
+                    }}
+                    className={cn(
+                      "mt-1 inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0C]/30 focus-visible:ring-offset-2",
+                      requireSelfHuman ? "bg-[#0A0A0C]" : "bg-black/[0.13] hover:bg-black/[0.18]"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "block h-5 w-5 rounded-full bg-white shadow-[0_1px_2px_rgba(10,10,12,0.24)] transition-transform duration-200 ease-[var(--ease-out)]",
+                        requireSelfHuman ? "translate-x-5" : "translate-x-0"
+                      )}
+                    />
+                  </button>
+                </div>
 
                 {requireSelfHuman && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3">
-                    <span className="text-[12px] font-medium text-[#3F3F46]">
-                      ZK minimum age check
-                    </span>
-                    <div className="inline-flex items-center gap-1.5">
-                      {(
-                        [
-                          { val: 0 as const, label: "Any verified human" },
-                          { val: 18 as const, label: "18+" },
-                          { val: 21 as const, label: "21+" },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.val}
-                          type="button"
-                          onClick={() => setSelfMinAge(opt.val)}
-                          className={cn(
-                            "h-8 rounded-full px-3 font-mono text-[11.5px] font-medium transition-all",
-                            selfMinAge === opt.val
-                              ? "bg-[#0A0A0C] text-white"
-                              : "bg-white text-[#52525B] ring-1 ring-black/[0.08] hover:text-[#0A0A0C]"
-                          )}
+                  <div className="mt-4 space-y-3.5 border-t border-black/[0.06] pt-3.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      {[
+                        { title: "1 per unique human", sub: "Across wallets & agents" },
+                        { title: "Live proof freshness", sub: "SelfAgentRegistry on Celo" },
+                        { title: "Zero PII stored", sub: "ZK attestation only" },
+                      ].map((item) => (
+                        <div
+                          key={item.title}
+                          className="vire-well rounded-xl px-3 py-2"
                         >
-                          {opt.label}
-                        </button>
+                          <div className="text-[11.5px] font-medium text-[#0A0A0C]">
+                            {item.title}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[#71717A]">
+                            {item.sub}
+                          </div>
+                        </div>
                       ))}
+                    </div>
+
+                    <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
+                      <div>
+                        <span className="block text-[12px] font-medium text-[#0A0A0C]">
+                          Minimum age (ZK)
+                        </span>
+                        <span className="block text-[11.5px] text-[#71717A]">
+                          Enforced on-chain without revealing date of birth
+                        </span>
+                      </div>
+                      <SegmentedTabs
+                        value={String(selfMinAge) as "0" | "18" | "21"}
+                        onChange={(v) => setSelfMinAge(Number(v) as 0 | 18 | 21)}
+                        options={[
+                          { value: "0", label: "Any age" },
+                          { value: "18", label: "18+" },
+                          { value: "21", label: "21+" },
+                        ]}
+                      />
                     </div>
                   </div>
                 )}

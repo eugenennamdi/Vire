@@ -39,7 +39,7 @@ curl -sS https://usevire.xyz/api/self/status | jq .
 ```bash
 pnpm build
 pnpm typecheck
-pnpm test              # 60/60 Vitest tests (tokens, Textile FX retries/fallbacks, Self signing & 9-rule Policy Gate, distributed EOA lock & replay guard, x402)
+pnpm test              # 64/64 Vitest tests (tokens, Textile FX retries/fallbacks, Self signing & DB Sybil gate, 9-rule Policy Gate, distributed EOA lock & replay guard, x402)
 pnpm test:contracts    # Foundry unit + 256-run fuzz + 2,048-call stateful vault solvency invariant suite
 ```
 
