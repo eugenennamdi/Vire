@@ -30,7 +30,7 @@ Every metric below is live on Celo Mainnet and independently machine-verifiable 
 |---|---|---|
 | **Completed Mainnet Settlements** | **`16` payouts (`$72.57 USDT`)** across **`12` unique external wallets** & **`4` returning wallets** | [`/ledger`](https://usevire.xyz/ledger) · [`/api/proof`](https://usevire.xyz/api/proof) |
 | **Textile FX v2 Local Corridors Cleared** | **`5 / 5` (100%) of all active non-USD local corridors** on Textile FX v2 (`cNGN`, `IDRX`, `wARS`, `wBRL`, `wCOP`) across 3 continents | Live orderbook + Celoscan table below |
-| **Real Retail Merchant Pilot (SWOT Gadgets)** | **`9 / 10` vouchers claimed (`90,000 NGN` verified retail sales)** + **`2 / 2` Verified Shopper Review Bonus** payouts | [`/c/swot-gadgets-ember-sales-instant-cashback-0b596`](https://usevire.xyz/c/swot-gadgets-ember-sales-instant-cashback-0b596) |
+| **Real Retail Merchant Pilot ([SWOT Gadgets](https://swotgadgets.com/))** | **`9 / 10` vouchers claimed (`90,000 NGN` verified retail sales)** + **`2 / 2` Verified Shopper Review Bonus** payouts | [`/c/swot-gadgets-ember-sales-instant-cashback-0b596`](https://usevire.xyz/c/swot-gadgets-ember-sales-instant-cashback-0b596) |
 | **Last-Mile Bank Cash-Out Efficiency** | **`9,934.15 NGN` (99.34%)** landed in OPay via MiniPay × Partna & **`9,996 NGN` (99.96%)** via MiniPay × Fonbnk from `10,000 cNGN` cashback | Public shopper receipts below |
 | **Onchain Vault Solvency & Safety** | **`VireVault v2` 100% solvent** (`balance === committed`), **`2` blocked claims** (invalid + duplicate voucher), **live atomic rollback proven** | [`refundUnusedUsdt()` Tx](https://celoscan.io/tx/0x371cd707c45a0f49d7adebfda18ceb30ea8d55a1ec9a4f39a61a084fd3e3c065) · [`/api/vault`](https://usevire.xyz/api/vault) |
 | **ERC-8004 Identity & Reputation** | **Agent `#10116`** · **`3` distinct wallets rated onchain (`96 / 100` avg)** (`tag: settlement`) | [Registration Tx](https://celoscan.io/tx/0x27bbf093c2ce4348e2322088b73ecc9fcd8bcae69ddfeecb3f7c7ccfbc7da704) · [`/api/reputation`](https://usevire.xyz/api/reputation) |
@@ -41,9 +41,9 @@ Every metric below is live on Celo Mainnet and independently machine-verifiable 
 
 ---
 
-### Real-World Case Study: SWOT Gadgets (Lagos, Nigeria)
+### Real-World Case Study: [SWOT Gadgets](https://swotgadgets.com/) (Lagos, Nigeria)
 
-To prove Vire works for real non-crypto consumers — not just test wallets — we partnered with **SWOT Gadgets**, a Nigerian consumer electronics merchant, for their Ember Sales instant cashback pilot:
+To prove Vire works for real non-crypto consumers — not just test wallets — we partnered with **[SWOT Gadgets](https://swotgadgets.com/)**, a Nigerian consumer electronics merchant, for their Ember Sales instant cashback pilot:
 
 - **Zero crypto setup for shoppers:** Real shoppers redeemed single-use cashback vouchers (`10,000 cNGN` per confirmed order) using Google login or Opera MiniPay, converted `cNGN → USDT` in-app via bidirectional Textile FX swaps, and withdrew Naira directly to Nigerian bank accounts (`9,934.15 NGN` to OPay via MiniPay × Partna; `9,996 NGN` via MiniPay × Fonbnk — under 3 minutes, gas covered by Vire).
 - **Organic retention across multiple payout modes:** Shoppers **Fathia Hamzat** (`0x5a50…2858`) and **Precious Lee** (`0xb4fa…c10c`) returned on their exact same wallets to claim a second `2,500 cNGN` **Manual Review** bonus after sharing public X receipts — proving repeat user retention across both `voucher` and `manual` modes.
