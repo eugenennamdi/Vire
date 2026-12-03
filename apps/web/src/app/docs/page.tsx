@@ -44,6 +44,7 @@ const RESOURCE_PILLS = [
   { label: "llms.txt", href: "/llms.txt" },
   { label: "agent-card.json", href: "/api/agent-card.json" },
   { label: "proof", href: "/api/proof" },
+  { label: "self/status", href: "/api/self/status" },
   { label: "corridors/live", href: "/api/corridors/live" },
   { label: "vault", href: "/api/vault" },
 ] as const;
@@ -124,9 +125,14 @@ const { attestation, signature } = await res.json();`;
       desc: "ERC-8004 and Self Agent ID discovery card (also mirrored at /.well-known/agent-card.json and /llms.txt).",
     },
     {
+      method: "GET",
+      path: "/api/self/status",
+      desc: "Read-only Celo Mainnet SelfAgentRegistry check (?wallet=0x..., defaults to Vire Agent #239): verifies isProofFresh, Self provider provenance, age threshold (18+/21+), and zero-PII human tag.",
+    },
+    {
       method: "POST",
       path: "/api/x402/verify",
-      desc: "HTTP 402 paid oracle ($0.05 USDT or cNGN on Celo): verifies a deliverable URL, fetches a live Textile FX quote, and returns an agent-signed attestation.",
+      desc: "HTTP 402 paid oracle ($0.05 USDT or cNGN on Celo): verifies a deliverable URL, fetches a live Textile FX quote, and returns an agent-signed attestation. Append ?requireSelf=true (and optional &minAge=18|21) to enforce signed Self Agent ID proof-of-human headers before x402 settlement.",
     },
     {
       method: "POST",
@@ -428,13 +434,22 @@ const { attestation, signature } = await res.json();`;
             </Card>
 
             <p className="text-[13.5px] leading-relaxed text-[#52525B]">
-              <strong className="font-medium text-[#0A0A0C]">Anti-replay &amp; self-claim rules:</strong>{" "}
+              <strong className="font-medium text-[#0A0A0C]">
+                Anti-replay, self-claim &amp; opt-in Self Proof-of-Human Sybil gate:
+              </strong>{" "}
               Every deliverable URL or voucher code is hashed into a{" "}
               <code className="font-mono text-[12.5px] text-[#0A0A0C]">bytes32 deliverableHash</code>{" "}
               enforced directly inside{" "}
               <code className="font-mono text-[12.5px] text-[#0A0A0C]">VireVault</code>. Duplicate
-              claims revert on-chain, campaign creators cannot claim their own pools, and failed FX
-              quotes cleanly release the lock for retry.
+              claims revert on-chain, campaign creators cannot claim their own pools, and campaign
+              owners can optionally enable{" "}
+              <strong className="font-medium text-[#0A0A0C]">Self Proof-of-Human</strong> (with
+              optional <code className="font-mono text-[12.5px] text-[#0A0A0C]">18+</code> /{" "}
+              <code className="font-mono text-[12.5px] text-[#0A0A0C]">21+</code> ZK age gate) to
+              verify live freshness on Celo&apos;s{" "}
+              <code className="font-mono text-[12.5px] text-[#0A0A0C]">SelfAgentRegistry</code> and
+              enforce 1 payout per unique human across wallets &amp; agents using an app-scoped
+              nullifier hash — with zero PII stored.
             </p>
           </section>
 

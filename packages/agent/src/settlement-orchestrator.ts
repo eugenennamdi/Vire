@@ -58,6 +58,8 @@ export interface OrchestratorCampaignRecord {
   autoRules?: AutoVerificationRules | null;
   minAuthorFollowers?: number;
   minAccountAgeDays?: number;
+  requireSelfHuman?: boolean;
+  selfMinAge?: number;
 }
 
 export interface OrchestratorPersistenceAdapter {
@@ -70,6 +72,7 @@ export interface OrchestratorPersistenceAdapter {
     count: number;
     lastPayoutAtMs: number | null;
   }>;
+  getSelfHumanPayoutCount?(campaignIdBytes32: Hex, selfHumanNullifierHash: Hex): Promise<number>;
   isAuthorIdClaimedInCampaign?(campaignIdBytes32: Hex, authorId: string): Promise<boolean>;
   isContentHashUsedInCampaign?(campaignIdBytes32: Hex, contentHash: Hex): Promise<boolean>;
   hasReceivedWelcomeGasDrip?(wallet: Address): Promise<boolean>;
@@ -84,6 +87,8 @@ export interface OrchestratorPersistenceAdapter {
     aiConfidence?: number;
     aiReason?: string;
     aiEvidenceSummary?: string;
+    selfAgentId?: string | null;
+    selfHumanNullifier?: string | null;
   }): Promise<void>;
   recordBuyPayment(submissionId: string, receipt: BuyPaymentReceipt): Promise<void>;
   /** CRITICAL: Called IMMEDIATELY on POST /v2/rfq/request response BEFORE any chain tx. */
@@ -96,6 +101,8 @@ export interface OrchestratorPersistenceAdapter {
     identityHandle?: string | null;
     authorId?: string | null;
     contentHash?: Hex | null;
+    selfAgentId?: string | null;
+    selfHumanNullifier?: string | null;
     corridor: CorridorSymbol;
     localTokenAddress: Address;
     localAmountAtomic: string;
@@ -158,6 +165,12 @@ export interface ProcessSubmissionParams {
   deliverableUrl: string;
   deliverableNotes?: string;
   referralCode?: string;
+  selfHumanVerified?: boolean;
+  selfProofFresh?: boolean;
+  selfProviderMatches?: boolean;
+  selfAgentId?: string | null;
+  selfOlderThan?: number | null;
+  selfHumanNullifierHash?: Hex | null;
 }
 
 export interface ProcessSubmissionResult {
@@ -271,7 +284,7 @@ export class SettlementOrchestrator {
     await this.deps.persistence.updateSubmissionStatus(submissionId, { status: "VERIFYING" });
 
     // 1a. Fast free deterministic pre-checks before paying $0.01 to `usebuy.ai`
-    const [previewResult, refRate, hashAlreadyUsed, contributorStats] = await Promise.all([
+    const [previewResult, refRate, hashAlreadyUsed, contributorStats, selfHumanPayoutCount] = await Promise.all([
       this.deps.textileClient
         .previewExactOutput({
           buyToken: corridorMeta.tokenAddress,
@@ -286,6 +299,9 @@ export class SettlementOrchestrator {
         contributorWallet,
         params.identityHandle
       ),
+      campaign.requireSelfHuman && params.selfHumanNullifierHash && this.deps.persistence.getSelfHumanPayoutCount
+        ? this.deps.persistence.getSelfHumanPayoutCount(campaign.idBytes32, params.selfHumanNullifierHash)
+        : Promise.resolve(0),
     ]);
 
     const walletLower = contributorWallet.toLowerCase();
@@ -299,6 +315,14 @@ export class SettlementOrchestrator {
       contributorStats.lastPayoutAtMs !== null
         ? Date.now() - contributorStats.lastPayoutAtMs
         : Number.POSITIVE_INFINITY;
+    const selfPreEligible =
+      !campaign.requireSelfHuman ||
+      (Boolean(params.selfHumanVerified) &&
+        (params.selfProofFresh ?? true) &&
+        (params.selfProviderMatches ?? true) &&
+        ((campaign.selfMinAge ?? 0) <= 0 ||
+          (typeof params.selfOlderThan === "number" && params.selfOlderThan >= (campaign.selfMinAge ?? 0))) &&
+        selfHumanPayoutCount < campaign.maxPayoutsPerRecipient);
     const preEligible =
       !hashAlreadyUsed &&
       params.identityVerified &&
@@ -308,7 +332,8 @@ export class SettlementOrchestrator {
       contributorStats.count < campaign.maxPayoutsPerRecipient &&
       params.stageIndex === contributorStats.count + 1 &&
       elapsedMs >= cooldownMs &&
-      BigInt(campaign.remainingBudgetUsdtAtomic) > 0n;
+      BigInt(campaign.remainingBudgetUsdtAtomic) > 0n &&
+      selfPreEligible;
 
     // 1b. Run Paid Verification via Celo `buy` ONLY when contributor & campaign pre-checks pass
     const verification = preEligible
@@ -395,6 +420,14 @@ export class SettlementOrchestrator {
       maxSpreadBps: campaign.maxSpreadBps,
       verificationVerdict: verification.verdict,
       minPassScore: campaign.minPassScore,
+      requireSelfHuman: campaign.requireSelfHuman,
+      selfMinAge: campaign.selfMinAge,
+      selfHumanVerified: params.selfHumanVerified,
+      selfProofFresh: params.selfProofFresh,
+      selfProviderMatches: params.selfProviderMatches,
+      selfAgentId: params.selfAgentId,
+      selfOlderThan: params.selfOlderThan,
+      selfHumanPayoutCountInCampaign: selfHumanPayoutCount,
     });
 
     return this.executeAfterPolicyGate({
@@ -409,12 +442,14 @@ export class SettlementOrchestrator {
       buyReceipts: verification.buyReceipts,
       authorId: verification.artifact.authorId ?? null,
       contentHash: verification.contentHash ?? null,
+      selfAgentId: params.selfAgentId ?? null,
+      selfHumanNullifier: params.selfHumanNullifierHash ?? null,
     });
   }
 
   /**
    * Settle a Manual-mode submission after the campaign creator explicitly clicks "Approve & Pay".
-   * Reuses the exact same 7-rule Policy Gate + VireVault release + Textile FX swap + onchain receipt pipeline.
+   * Reuses the exact same Policy Gate + VireVault release + Textile FX swap + onchain receipt pipeline.
    */
   async settleManuallyApprovedSubmission(
     params: ProcessSubmissionParams & { reviewerWallet: Address; reviewNote?: string }
@@ -430,7 +465,7 @@ export class SettlementOrchestrator {
 
     await this.deps.persistence.updateSubmissionStatus(submissionId, { status: "VERIFYING" });
 
-    const [previewResult, refRate, hashAlreadyUsed, contributorStats] = await Promise.all([
+    const [previewResult, refRate, hashAlreadyUsed, contributorStats, selfHumanPayoutCount] = await Promise.all([
       this.deps.textileClient
         .previewExactOutput({
           buyToken: corridorMeta.tokenAddress,
@@ -445,6 +480,9 @@ export class SettlementOrchestrator {
         contributorWallet,
         params.identityHandle
       ),
+      campaign.requireSelfHuman && params.selfHumanNullifierHash && this.deps.persistence.getSelfHumanPayoutCount
+        ? this.deps.persistence.getSelfHumanPayoutCount(campaign.idBytes32, params.selfHumanNullifierHash)
+        : Promise.resolve(0),
     ]);
 
     const manualVerdict: VerificationVerdict = {
@@ -483,6 +521,14 @@ export class SettlementOrchestrator {
       maxSpreadBps: campaign.maxSpreadBps,
       verificationVerdict: manualVerdict,
       minPassScore: campaign.minPassScore,
+      requireSelfHuman: campaign.requireSelfHuman,
+      selfMinAge: campaign.selfMinAge,
+      selfHumanVerified: params.selfHumanVerified,
+      selfProofFresh: params.selfProofFresh,
+      selfProviderMatches: params.selfProviderMatches,
+      selfAgentId: params.selfAgentId,
+      selfOlderThan: params.selfOlderThan,
+      selfHumanPayoutCountInCampaign: selfHumanPayoutCount,
     });
 
     return this.executeAfterPolicyGate({
@@ -497,6 +543,8 @@ export class SettlementOrchestrator {
       buyReceipts: [],
       authorId: null,
       contentHash: null,
+      selfAgentId: params.selfAgentId ?? null,
+      selfHumanNullifier: params.selfHumanNullifierHash ?? null,
     });
   }
 
@@ -512,6 +560,8 @@ export class SettlementOrchestrator {
     buyReceipts: BuyPaymentReceipt[];
     authorId: string | null;
     contentHash: Hex | null;
+    selfAgentId: string | null;
+    selfHumanNullifier: string | null;
   }): Promise<ProcessSubmissionResult> {
     const {
       submissionId,
@@ -842,6 +892,8 @@ export class SettlementOrchestrator {
       identityHandle: ctx.identityHandle,
       authorId: ctx.authorId,
       contentHash: ctx.contentHash,
+      selfAgentId: ctx.selfAgentId,
+      selfHumanNullifier: ctx.selfHumanNullifier,
       corridor: campaign.corridor,
       localTokenAddress: corridorMeta.tokenAddress,
       localAmountAtomic: exactBuyAmount.toString(),

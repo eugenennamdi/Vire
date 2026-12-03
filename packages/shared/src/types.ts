@@ -51,8 +51,13 @@ export const PolicyRuleCodeSchema = z.enum([
   "TEXTILE_MIN_NOTIONAL_FLOOR",
   "CORRIDOR_LIQUIDITY_AND_SPREAD",
   "VERIFICATION_SCORE_THRESHOLD",
+  "SELF_HUMAN_VERIFICATION",
+  "UNIQUE_SELF_HUMAN",
 ]);
 export type PolicyRuleCode = z.infer<typeof PolicyRuleCodeSchema>;
+
+export const SelfMinAgeSchema = z.union([z.literal(0), z.literal(18), z.literal(21)]);
+export type SelfMinAge = z.infer<typeof SelfMinAgeSchema>;
 
 export interface CampaignStage {
   stageIndex: number;
@@ -175,6 +180,8 @@ export const PublishCampaignRequestSchema = z.object({
   endsAt: z.number().int().positive().nullable().optional(),
   maxSpreadBps: z.number().int().min(50).max(1000).default(250),
   maxPayoutsPerRecipient: z.number().int().min(1).max(10).default(1),
+  requireSelfHuman: z.boolean().default(false),
+  selfMinAge: SelfMinAgeSchema.default(0),
 });
 export type PublishCampaignRequest = z.infer<typeof PublishCampaignRequestSchema>;
 
@@ -200,6 +207,8 @@ export const X402CreateCampaignRequestSchema = z.object({
   maxPayoutsPerRecipient: z.number().int().min(1).max(10).default(3),
   maxSpreadBps: z.number().int().min(10).max(1000).default(250),
   minPassScore: z.number().int().min(50).max(100).default(75),
+  requireSelfHuman: z.boolean().default(false),
+  selfMinAge: SelfMinAgeSchema.default(0),
 });
 export type X402CreateCampaignRequest = z.infer<typeof X402CreateCampaignRequestSchema>;
 

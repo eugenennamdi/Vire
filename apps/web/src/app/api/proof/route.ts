@@ -1,3 +1,4 @@
+import { getSelfAgentIdentity } from "@vire/celo-infra";
 import {
   CELO_CONTRACTS,
   CELO_MAINNET_CHAIN_ID,
@@ -13,13 +14,16 @@ import { NextResponse } from "next/server";
 import { ensureDatabaseReady, getDb, schema } from "@/db";
 import { ensureDefaultCampaignsSeeded } from "@/db/seed";
 import {
+  getAgentAddress,
   getAgentIdBigInt,
   getAppUrl,
   getAttributionCode,
   getLiveReputationSnapshot,
+  getPublicClient,
   getSelfAgentIdBigInt,
   getVaultSnapshot,
 } from "@/lib/runtime";
+import { formatSelfPublicSummary } from "@/lib/self-gate";
 import { getX402PayToAddress } from "@/lib/x402";
 
 export const dynamic = "force-dynamic";
@@ -29,10 +33,14 @@ export async function GET() {
   await ensureDefaultCampaignsSeeded();
 
   const db = getDb();
-  const [vault, reputation, allSettlements, allSubmissions, allBuyPayments, allX402Inflows, allCampaigns] =
+  const agentAddr = getAgentAddress();
+  const [vault, reputation, selfIdentity, allSettlements, allSubmissions, allBuyPayments, allX402Inflows, allCampaigns] =
     await Promise.all([
       getVaultSnapshot(),
       getLiveReputationSnapshot(),
+      agentAddr
+        ? getSelfAgentIdentity({ publicClient: getPublicClient(), agentAddress: agentAddr }).catch(() => null)
+        : Promise.resolve(null),
       db.select().from(schema.settlements).orderBy(desc(schema.settlements.settledAt)),
       db.select().from(schema.submissions).orderBy(desc(schema.submissions.createdAt)),
       db.select().from(schema.buyPayments).orderBy(desc(schema.buyPayments.createdAt)),
@@ -117,6 +125,7 @@ export async function GET() {
         selfAgentApiUrl: selfAgentId
           ? `https://agent-api.self.xyz/api/agent/info/${CELO_MAINNET_CHAIN_ID}/${selfAgentId}`
           : null,
+        selfAgentStatus: selfIdentity ? formatSelfPublicSummary(selfIdentity) : null,
         attributionCode,
         x402PayTo,
       },
@@ -172,6 +181,7 @@ export async function GET() {
             payoutUrl: celoscanTxUrl(s.payoutTxHash),
             receiptUrl: celoscanTxUrl(s.receiptTxHash),
             erc8004Rated: s.erc8004Rated,
+            selfAgentId: s.selfAgentId ?? null,
             settledAt: s.settledAt,
           };
         }),
@@ -198,6 +208,7 @@ export async function GET() {
             amountFormatted: formatTokenAmount(x.amountAtomic, sym, 4),
             txUrl: celoscanTxUrl(x.settlementTxHash),
             blockNumber: x.blockNumber,
+            selfAgentId: x.selfAgentId ?? null,
             createdAt: x.createdAt,
           };
         }),
@@ -206,6 +217,8 @@ export async function GET() {
         agentCard: `${base}/api/agent-card.json`,
         ledger: `${base}/api/ledger`,
         vault: `${base}/api/vault`,
+        selfStatus: `${base}/api/self/status`,
+        x402VerifySelf: `${base}/api/x402/verify?requireSelf=true`,
         liveCorridors: `${base}/api/corridors/live`,
         llmsTxt: `${base}/llms.txt`,
       },

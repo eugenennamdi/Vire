@@ -34,11 +34,12 @@ export async function GET() {
 - GET ${base}/api/ledger — Public audit ledger (completed settlements, Textile FX fills, Celo buy receipts, x402 inflows)
 - GET ${base}/api/corridors/live — Live Textile FX v2 exact-output rates across cNGN, IDRX, wARS, wBRL, wMXN, wCOP
 - GET ${base}/api/vault — Live VireVault v2 onchain state & solvency snapshot
+- GET ${base}/api/self/status — Live Celo Mainnet Self Agent ID freshness, provider, and age-threshold check (?wallet=0x...)
 - GET ${base}/api/proof — Single machine-readable proof manifest (vault solvency, ERC-8004, Self ID, corridors, buy & x402 receipts)
 
 ## Paid Agent Endpoints (HTTP 402 via Celo x402 Facilitator)
-- POST ${base}/api/x402/verify — Paid deliverable verification + live Textile FX corridor quote with signed agent attestation
-- POST ${base}/api/x402/campaigns — Paid programmatic campaign specification creation
+- POST ${base}/api/x402/verify — Paid deliverable verification + live Textile FX corridor quote with signed agent attestation (supports ?requireSelf=true&minAge=18|21 for Self Agent ID proof-of-human gating before x402 settlement)
+- POST ${base}/api/x402/campaigns — Paid programmatic campaign specification creation (supports requireSelfHuman & selfMinAge campaign flags)
 
 ## Zero-Key Local & Mainnet Verification
 - git clone https://github.com/eugenennamdi/Vire.git

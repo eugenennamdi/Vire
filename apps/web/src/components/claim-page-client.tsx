@@ -10,6 +10,7 @@ import {
   GithubLogo,
   LockSimple,
   PaperPlaneTilt,
+  ShieldCheck,
   Signature,
   SlidersHorizontal,
   Ticket,
@@ -96,6 +97,8 @@ interface CampaignItem {
   partnerName: string;
   deliverableType: string;
   verificationMode?: "auto" | "manual" | "voucher";
+  requireSelfHuman?: boolean;
+  selfMinAge?: number;
   visibility?: "public" | "unlisted";
   requiresInviteCode?: boolean;
   verifiedGmvLocal?: number;
@@ -309,6 +312,31 @@ function ClaimFlowInner({
     queryFn: async () => {
       const r = await fetch("/api/reputation");
       return (await r.json()) as { registered: boolean; agentId: string | null };
+    },
+  });
+
+  const needsSelfHuman = Boolean(
+    (singleCampData?.campaign ?? campData?.campaigns.find((c) => c.slug === selectedSlug))
+      ?.requireSelfHuman
+  );
+
+  const { data: selfStatusData, isFetching: isCheckingSelf } = useQuery({
+    queryKey: ["self-status-claim", address],
+    enabled: Boolean(needsSelfHuman && address),
+    staleTime: 30_000,
+    queryFn: async () => {
+      const r = await fetch(`/api/self/status?wallet=${encodeURIComponent(address!)}`);
+      if (!r.ok) return null;
+      return (await r.json()) as {
+        verified: boolean;
+        registered: boolean;
+        isProofFresh: boolean;
+        providerMatchesSelf: boolean;
+        agentId: string | null;
+        olderThan: number | null;
+        proofExpiresAtIso: string | null;
+        reauthUrl: string | null;
+      };
     },
   });
 
@@ -784,6 +812,20 @@ function ClaimFlowInner({
     if (rule === "VERIFICATION_SCORE_THRESHOLD") {
       return res.verdict?.reason || "Your work didn't meet all campaign requirements yet.";
     }
+    if (rule === "SELF_HUMAN_VERIFICATION") {
+      return (
+        res.error ||
+        res.policyDecision?.failedReason ||
+        "This campaign requires a fresh Self Protocol human verification on Celo Mainnet."
+      );
+    }
+    if (rule === "UNIQUE_SELF_HUMAN") {
+      return (
+        res.error ||
+        res.policyDecision?.failedReason ||
+        "This Self-verified human has already claimed this campaign on another wallet."
+      );
+    }
     return rawReason || "Unable to complete payout right now.";
   }
 
@@ -1096,6 +1138,67 @@ function ClaimFlowInner({
                 )}
               </div>
             )}
+
+            {activeCampaign?.requireSelfHuman && (
+              <div className="mt-4 rounded-xl border border-black/[0.08] bg-[#FAFAFB] px-3.5 py-3 text-[12.5px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#0A0A0C]">
+                    <ShieldCheck weight="fill" className="h-4 w-4 text-[#0A0A0C]" />
+                    Self Proof-of-Human required
+                    {activeCampaign.selfMinAge ? ` (${activeCampaign.selfMinAge}+)` : ""}
+                  </span>
+                  {!isSignedIn ? (
+                    <Badge tone="outline">Sign in to check</Badge>
+                  ) : isCheckingSelf ? (
+                    <Badge tone="neutral">Checking Celo…</Badge>
+                  ) : selfStatusData?.verified &&
+                    (!activeCampaign.selfMinAge ||
+                      (selfStatusData.olderThan ?? 0) >= activeCampaign.selfMinAge) ? (
+                    <Badge tone="positive">
+                      <Check weight="bold" className="h-3 w-3" />
+                      Self Agent #{selfStatusData.agentId} · Fresh
+                      {selfStatusData.olderThan ? ` · ${selfStatusData.olderThan}+` : ""}
+                    </Badge>
+                  ) : selfStatusData?.registered && !selfStatusData.isProofFresh ? (
+                    <Badge tone="destructive">Proof expired</Badge>
+                  ) : (
+                    <Badge tone="neutral">Not verified on Self</Badge>
+                  )}
+                </div>
+
+                {isSignedIn &&
+                  !isCheckingSelf &&
+                  !(
+                    selfStatusData?.verified &&
+                    (!activeCampaign.selfMinAge ||
+                      (selfStatusData.olderThan ?? 0) >= activeCampaign.selfMinAge)
+                  ) && (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#52525B]">
+                      <span>
+                        {selfStatusData?.registered && !selfStatusData.isProofFresh
+                          ? `Self Agent #${selfStatusData.agentId} proof lapsed — refresh before claiming.`
+                          : selfStatusData?.verified &&
+                              activeCampaign.selfMinAge &&
+                              (selfStatusData.olderThan ?? 0) < activeCampaign.selfMinAge
+                            ? `This campaign requires ZK age ${activeCampaign.selfMinAge}+ on SelfAgentRegistry.`
+                            : "One payout per unique human across wallets & agents (checked live on Celo Mainnet)."}
+                      </span>
+                      <a
+                        href={
+                          selfStatusData?.reauthUrl ||
+                          "https://docs.self.xyz/docs/agent-id/overview/"
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-[#0A0A0C] underline underline-offset-2"
+                      >
+                        {selfStatusData?.reauthUrl ? "Refresh Self proof" : "Verify via Self"}
+                        <ArrowUpRight className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
+              </div>
+            )}
           </Card>
 
           {/* Step 2: Work Proof Form */}
@@ -1109,7 +1212,12 @@ function ClaimFlowInner({
                   </h2>
                 </div>
                 {activeCampaign && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeCampaign.requireSelfHuman && (
+                      <Badge tone="ink">
+                        Self human{activeCampaign.selfMinAge ? ` · ${activeCampaign.selfMinAge}+` : ""}
+                      </Badge>
+                    )}
                     <Badge tone="outline">
                       {isVoucherMode
                         ? "Instant cashback"

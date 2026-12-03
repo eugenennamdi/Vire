@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     usdtAtomicAmount: VERIFY_PRICE_USDT_ATOMIC,
     description:
       "Vire deliverable verification + live Textile FX Celo corridor quote oracle returning a signed attestation.",
-    handler: async (paidReq: NextRequest) => {
+    handler: async (paidReq: NextRequest, selfIdentity) => {
       const body = await paidReq.json().catch(() => null);
       const parsed = X402VerifyRequestSchema.safeParse(body);
       if (!parsed.success) {
@@ -104,6 +104,18 @@ export async function POST(req: NextRequest) {
             : null,
           impliedRateLocalPerUsdt: impliedRate,
         },
+        ...(selfIdentity
+          ? {
+              selfAgent: {
+                agentId: selfIdentity.agentId.toString(),
+                agentAddress: selfIdentity.agentAddress,
+                isProofFresh: selfIdentity.isProofFresh,
+                providerMatchesSelf: selfIdentity.providerMatchesSelf,
+                olderThan: selfIdentity.olderThan,
+                humanTag: selfIdentity.humanNullifierHash?.slice(0, 14) ?? null,
+              },
+            }
+          : {}),
         buyReceipts: verification.buyReceipts,
       };
 

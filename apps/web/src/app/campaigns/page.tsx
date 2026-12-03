@@ -47,6 +47,8 @@ interface CampaignView {
   verifiedGmvLocal?: number;
   vouchersClaimed?: number;
   verificationMode?: "auto" | "manual" | "voucher";
+  requireSelfHuman?: boolean;
+  selfMinAge?: number;
   endsAt?: number | null;
   isExpired?: boolean;
   approvalStats?: { approved: number; rejected: number; pending: number };
@@ -308,6 +310,11 @@ function CampaignsInner() {
                                 ? "Manual review"
                                 : "Instant auto-pay"}
                           </Badge>
+                          {camp.requireSelfHuman && (
+                            <Badge tone="ink">
+                              Self human-verified{camp.selfMinAge ? ` · ${camp.selfMinAge}+` : ""}
+                            </Badge>
+                          )}
                           <span className="inline-flex items-center gap-1.5">
                             <span className="font-mono font-medium text-[#0A0A0C]">
                               {camp.corridor}
@@ -462,6 +469,11 @@ function CampaignsInner() {
                   <span>Up to ${camp.maxPerPayoutUsdtFormatted}/payout</span>
                   <span>${camp.dailyLimitUsdtFormatted}/day cap</span>
                   <span>{(camp.maxSpreadBps / 100).toFixed(1).replace(/\.0$/, "")}% max FX spread</span>
+                  {camp.requireSelfHuman && (
+                    <span className="font-medium text-[#0A0A0C]">
+                      Self 1-per-human{camp.selfMinAge ? ` (${camp.selfMinAge}+)` : ""}
+                    </span>
+                  )}
                   {camp.verificationMode === "voucher" && (camp.verifiedGmvLocal ?? 0) > 0 && (
                     <span className="font-medium text-[#15803D]">
                       Verified sales: {Math.round(camp.verifiedGmvLocal!).toLocaleString("en-US")}{" "}

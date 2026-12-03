@@ -47,6 +47,7 @@ interface LedgerData {
     buyPaymentTxHash: string | null;
     buyPaymentUrl: string | null;
     erc8004Rated: boolean;
+    selfAgentId?: string | null;
     settledAt: number;
   }>;
   rejectedClaims: Array<{
@@ -82,6 +83,7 @@ interface LedgerData {
     settlementTxHash: string;
     txUrl: string;
     blockNumber: number | null;
+    selfAgentId?: string | null;
     createdAt: number;
   }>;
 }
@@ -144,16 +146,34 @@ function formatBlockedClaim(r: LedgerData["rejectedClaims"][number]): {
         detail: reason || "Blocked before vault release — campaign limit enforced onchain.",
       };
     case "TEXTILE_MIN_NOTIONAL":
+    case "TEXTILE_MIN_NOTIONAL_FLOOR":
       return {
         ruleLabel: "Below FX minimum",
         headline: "Payout below minimum swap size",
         detail: reason || "Blocked before vault release — does not clear Textile FX minimum.",
       };
     case "TEXTILE_PREVIEW_AND_SPREAD":
+    case "CORRIDOR_LIQUIDITY_AND_SPREAD":
       return {
         ruleLabel: "FX spread limit",
         headline: "Exchange spread exceeded campaign cap",
         detail: reason || "Blocked before vault release — protected against unfavorable FX rate.",
+      };
+    case "SELF_HUMAN_VERIFICATION":
+      return {
+        ruleLabel: "Self ID required",
+        headline: "No fresh Self human proof",
+        detail:
+          reason ||
+          "Blocked before vault release — campaign requires a fresh Self Agent ID human proof on Celo Mainnet.",
+      };
+    case "UNIQUE_SELF_HUMAN":
+      return {
+        ruleLabel: "Duplicate human",
+        headline: "Same human already claimed",
+        detail:
+          reason ||
+          "Blocked before vault release — Self ZK human nullifier already claimed this campaign on another wallet.",
       };
     default:
       return {
@@ -351,6 +371,7 @@ export default function LedgerPage() {
                           </a>
                         )}
                         {s.erc8004Rated && <Badge tone="positive">Rated</Badge>}
+                        {s.selfAgentId && <Badge tone="outline">Self #{s.selfAgentId}</Badge>}
                       </div>
                       <span className="font-mono text-[11px] text-[#A1A1AA] tabular-nums">
                         {new Date(s.settledAt).toLocaleString()}
@@ -439,6 +460,7 @@ export default function LedgerPage() {
                               </a>
                             )}
                             {s.erc8004Rated && <Badge tone="positive">Rated</Badge>}
+                            {s.selfAgentId && <Badge tone="outline">Self #{s.selfAgentId}</Badge>}
                           </div>
                         </td>
                       </tr>
@@ -643,9 +665,12 @@ export default function LedgerPage() {
               {data.x402Inflows.map((x) => (
                 <div key={x.id} className="space-y-2 p-4 sm:p-5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[12.5px] font-medium text-[#0A0A0C]">
-                      {x.endpoint}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[12.5px] font-medium text-[#0A0A0C]">
+                        {x.endpoint}
+                      </span>
+                      {x.selfAgentId && <Badge tone="ink">Self #{x.selfAgentId}</Badge>}
+                    </div>
                     <span className="inline-flex items-center gap-1.5 font-mono text-[12.5px] text-[#52525B] tabular-nums">
                       <TokenIcon symbol={x.assetSymbol} size={15} />
                       {x.amountFormatted ?? x.amountAtomic} {x.assetSymbol}
@@ -688,7 +713,12 @@ export default function LedgerPage() {
                       <td className="whitespace-nowrap px-5 py-4 font-mono text-[11.5px] text-[#71717A] tabular-nums">
                         {new Date(x.createdAt).toLocaleString()}
                       </td>
-                      <td className="px-5 py-4 font-mono text-[#0A0A0C]">{x.endpoint}</td>
+                      <td className="px-5 py-4 font-mono text-[#0A0A0C]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>{x.endpoint}</span>
+                          {x.selfAgentId && <Badge tone="ink">Self #{x.selfAgentId}</Badge>}
+                        </div>
+                      </td>
                       <td className="px-5 py-4 font-mono text-[11.5px] text-[#71717A]">
                         {truncateMiddle(x.payerWallet, 6, 4)} → {truncateMiddle(x.payToWallet, 6, 4)}
                       </td>

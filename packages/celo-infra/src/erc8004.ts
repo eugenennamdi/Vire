@@ -146,6 +146,7 @@ export function buildAgentCardManifest(params: {
       { name: "web", endpoint: base },
       { name: "docs", endpoint: `${base}/docs` },
       { name: "proof", endpoint: `${base}/api/proof` },
+      { name: "self-status", endpoint: `${base}/api/self/status` },
       { name: "x402-verify", endpoint: `${base}/api/x402/verify`, version: "2.0" },
       { name: "x402-campaigns", endpoint: `${base}/api/x402/campaigns`, version: "2.0" },
       { name: "ledger", endpoint: `${base}/api/ledger` },

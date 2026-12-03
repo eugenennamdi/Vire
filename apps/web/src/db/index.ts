@@ -78,6 +78,8 @@ const DDL_STATEMENTS = [
     auto_rules_json TEXT,
     invite_code_hash TEXT,
     ends_at INTEGER,
+    require_self_human INTEGER NOT NULL DEFAULT 0,
+    self_min_age INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     created_tx_hash TEXT,
     created_via_x402_tx_hash TEXT,
@@ -114,6 +116,8 @@ const DDL_STATEMENTS = [
     reviewed_by_wallet TEXT,
     review_note TEXT,
     reviewed_at INTEGER,
+    self_agent_id TEXT,
+    self_human_nullifier TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
@@ -155,6 +159,8 @@ const DDL_STATEMENTS = [
     offramp_url TEXT NOT NULL,
     erc8004_rated INTEGER NOT NULL DEFAULT 0,
     erc8004_feedback_tx_hash TEXT,
+    self_agent_id TEXT,
+    self_human_nullifier TEXT,
     settled_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS buy_payments (
@@ -192,12 +198,18 @@ const DDL_STATEMENTS = [
     amount_atomic TEXT NOT NULL,
     settlement_tx_hash TEXT NOT NULL,
     block_number INTEGER,
+    self_agent_id TEXT,
+    self_human_nullifier TEXT,
     metadata_json TEXT,
     created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS settlement_locks (
     lock_key TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS self_replay_guards (
+    sig_hash TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
   )`,
 ];
@@ -209,17 +221,25 @@ const ADDITIVE_MIGRATIONS = [
   `ALTER TABLE settlements ADD COLUMN identity_handle TEXT`,
   `ALTER TABLE settlements ADD COLUMN author_id TEXT`,
   `ALTER TABLE settlements ADD COLUMN content_hash TEXT`,
+  `ALTER TABLE settlements ADD COLUMN self_agent_id TEXT`,
+  `ALTER TABLE settlements ADD COLUMN self_human_nullifier TEXT`,
   `ALTER TABLE campaigns ADD COLUMN creator_wallet TEXT`,
   `ALTER TABLE campaigns ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'`,
   `ALTER TABLE campaigns ADD COLUMN verification_mode TEXT NOT NULL DEFAULT 'auto'`,
   `ALTER TABLE campaigns ADD COLUMN auto_rules_json TEXT`,
   `ALTER TABLE campaigns ADD COLUMN invite_code_hash TEXT`,
   `ALTER TABLE campaigns ADD COLUMN ends_at INTEGER`,
+  `ALTER TABLE campaigns ADD COLUMN require_self_human INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE campaigns ADD COLUMN self_min_age INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE campaigns ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE campaigns ADD COLUMN created_tx_hash TEXT`,
   `ALTER TABLE submissions ADD COLUMN reviewed_by_wallet TEXT`,
   `ALTER TABLE submissions ADD COLUMN review_note TEXT`,
   `ALTER TABLE submissions ADD COLUMN reviewed_at INTEGER`,
+  `ALTER TABLE submissions ADD COLUMN self_agent_id TEXT`,
+  `ALTER TABLE submissions ADD COLUMN self_human_nullifier TEXT`,
+  `ALTER TABLE x402_inflows ADD COLUMN self_agent_id TEXT`,
+  `ALTER TABLE x402_inflows ADD COLUMN self_human_nullifier TEXT`,
 ];
 
 /** Ensure schema tables & additive anti-Sybil columns exist idempotently on cold start before querying. */
@@ -296,6 +316,31 @@ export async function withSettlementAgentLock<T>(
       })
       .catch(() => {});
   }
+}
+
+/**
+ * Distributed atomic replay guard for signed Self Agent ID HTTP requests across serverless instances.
+ * Returns `true` if the signature digest was ALREADY seen (replay -> must reject), `false` if newly claimed.
+ */
+export async function claimSelfReplaySignature(
+  sigHash: string,
+  expiresAtMs: number
+): Promise<boolean> {
+  await ensureDatabaseReady();
+  const client = getLibsqlClient();
+  const now = Date.now();
+  // Prune expired entries opportunistically so table stays tiny
+  await client
+    .execute({
+      sql: "DELETE FROM self_replay_guards WHERE expires_at <= ?",
+      args: [now],
+    })
+    .catch(() => {});
+  const res = await client.execute({
+    sql: "INSERT OR IGNORE INTO self_replay_guards (sig_hash, expires_at) VALUES (?, ?)",
+    args: [sigHash.toLowerCase(), expiresAtMs],
+  });
+  return (res.rowsAffected ?? 0) === 0;
 }
 
 export { schema };

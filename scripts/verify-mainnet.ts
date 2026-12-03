@@ -173,16 +173,24 @@ async function main() {
   }
   pass("ERC-8004 Reputation", `tag=${rep.tag}, feedbackCount=${rep.feedbackCount}, avg=${rep.averageScore ?? "n/a"}`);
 
-  if (selfStatus.isVerified && selfStatus.agentId === DEFAULT_SELF_ID) {
+  if (
+    selfStatus.isVerified &&
+    selfStatus.isProofFresh &&
+    selfStatus.providerMatchesSelf &&
+    selfStatus.agentId === DEFAULT_SELF_ID
+  ) {
     pass(
       `Self Agent ID #${selfStatus.agentId.toString()}`,
-      `verified=true on ${CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY} (bound to ${selfStatus.agentAddress})`
+      `fresh=true, provider=self, olderThan=${selfStatus.olderThan ?? 0}+, expires=${selfStatus.proofExpiresAtIso ?? "n/a"} (${selfStatus.agentAddress})`
     );
   } else {
-    fail("Self Agent ID", `Expected verified #${DEFAULT_SELF_ID}, got verified=${selfStatus.isVerified} id=${selfStatus.agentId}`);
+    fail(
+      "Self Agent ID",
+      `Expected fresh Self-attested #${DEFAULT_SELF_ID}, got verified=${selfStatus.isVerified} fresh=${selfStatus.isProofFresh} providerMatch=${selfStatus.providerMatchesSelf} id=${selfStatus.agentId}`
+    );
   }
 
-  // 3. Public Agent Discovery & Live x402 HTTP 402 Check
+  // 3. Public Agent Discovery, Live Self Gate & x402 HTTP 402 Checks
   for (const path of ["/api/agent-card.json", "/.well-known/agent-card.json", "/.well-known/agent-registration.json"]) {
     const res = await fetch(`${appUrl}${path}`, { headers: { Accept: "application/json" } });
     if (res.ok) {
@@ -194,6 +202,23 @@ async function main() {
     }
   }
 
+  const selfApiRes = await fetch(`${appUrl}/api/self/status`, { headers: { Accept: "application/json" } });
+  if (selfApiRes.ok) {
+    const selfApi = (await selfApiRes.json()) as {
+      verified?: boolean;
+      isProofFresh?: boolean;
+      agentId?: string | null;
+      olderThan?: number | null;
+    };
+    if (selfApi.verified && selfApi.isProofFresh && selfApi.agentId === DEFAULT_SELF_ID.toString()) {
+      pass("GET /api/self/status", `HTTP 200, verified=true, fresh=true, agentId=#${selfApi.agentId}, olderThan=${selfApi.olderThan ?? 0}+`);
+    } else {
+      fail("GET /api/self/status", `Unexpected Self status payload: ${JSON.stringify(selfApi)}`);
+    }
+  } else {
+    fail("GET /api/self/status", `HTTP ${selfApiRes.status}`);
+  }
+
   const x402Res = await fetch(`${appUrl}/api/x402/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -203,6 +228,18 @@ async function main() {
     pass("POST /api/x402/verify", "HTTP 402 Payment Required with v2 PAYMENT-REQUIRED header");
   } else {
     fail("POST /api/x402/verify", `Expected HTTP 402, got HTTP ${x402Res.status}`);
+  }
+
+  const x402SelfRes = await fetch(`${appUrl}/api/x402/verify?requireSelf=true`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ deliverableUrl: "https://github.com/eugenennamdi/Vire" }),
+  });
+  if (x402SelfRes.status === 401) {
+    const body = (await x402SelfRes.json().catch(() => ({}))) as { code?: string };
+    pass("POST /api/x402/verify?Self", `HTTP 401 (${body.code ?? "blocked"}) — unverified bots rejected before x402`);
+  } else {
+    fail("POST /api/x402/verify?Self", `Expected HTTP 401 for unsigned Self-gated call, got HTTP ${x402SelfRes.status}`);
   }
 
   // 4. Verify live completed settlements from /api/ledger directly against Celo Mainnet RPC

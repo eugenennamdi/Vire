@@ -343,6 +343,8 @@ export async function POST(req: NextRequest) {
     autoRulesJson: d.verificationMode === "auto" && d.autoRules ? JSON.stringify(d.autoRules) : null,
     inviteCodeHash,
     endsAt: d.endsAt ?? null,
+    requireSelfHuman: d.requireSelfHuman,
+    selfMinAge: d.requireSelfHuman ? d.selfMinAge : 0,
     hidden: false,
     createdTxHash: d.txHash ?? null,
     createdViaX402TxHash: null,

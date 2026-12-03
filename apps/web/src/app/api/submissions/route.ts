@@ -16,6 +16,7 @@ import { getAddress, keccak256, stringToHex, type Address, type Hex } from "viem
 import { ensureDatabaseReady, getDb, schema } from "@/db";
 import { ensureDefaultCampaignsSeeded } from "@/db/seed";
 import { getLiveCorridors } from "@/lib/corridors-live";
+import { evaluateCampaignSelfHumanGate } from "@/lib/self-gate";
 import { verifyWalletSessionCookie, WALLET_SESSION_COOKIE } from "@/lib/session";
 import {
   createDrizzlePersistenceAdapter,
@@ -179,6 +180,92 @@ export async function POST(req: NextRequest) {
       { status: 422 }
     );
   }
+
+  // Optional Self Agent ID Proof-of-Human Sybil Gate (enforced across voucher, manual, AND auto modes
+  // BEFORE locking vouchers, queuing owner review, or spending $0.01 on Celo `buy`)
+  const selfGate = await evaluateCampaignSelfHumanGate({
+    campaignId: syncedCampaign.id,
+    contributorWallet: wallet,
+    requireSelfHuman: Boolean(syncedCampaign.requireSelfHuman),
+    selfMinAge: syncedCampaign.selfMinAge ?? 0,
+    maxPayoutsPerRecipient: syncedCampaign.maxPayoutsPerRecipient,
+  });
+
+  if (!selfGate.passed) {
+    const blockedSubId = `sub_${randomUUID()}`;
+    const selfAgentIdStr =
+      selfGate.identity && selfGate.identity.agentId > 0n
+        ? selfGate.identity.agentId.toString()
+        : null;
+    const selfNullifierStr = selfGate.identity?.humanNullifierHash?.toLowerCase() ?? null;
+
+    if (selfGate.httpStatus !== 503) {
+      await db
+        .insert(schema.submissions)
+        .values({
+          id: blockedSubId,
+          campaignId: campaignRow.id,
+          stageIndex: selectedStage.stageIndex,
+          contributorWallet: walletLower,
+          deliverableUrl:
+            syncedCampaign.verificationMode === "voucher"
+              ? "voucher://self-blocked"
+              : parsed.data.deliverableUrl?.trim() || "self://unverified",
+          deliverableNotes: "",
+          deliverableHash: keccak256(stringToHex(`vire:self-blocked:${blockedSubId}`)),
+          status: "REJECTED",
+          policyPassed: false,
+          failedPolicyRule: selfGate.failedRule,
+          policyDetailsJson: JSON.stringify([
+            { rule: selfGate.failedRule, passed: false, detail: selfGate.reason },
+          ]),
+          aiVerdict: "reject",
+          aiScore: 0,
+          aiConfidence: 1,
+          aiReason: selfGate.reason,
+          aiEvidenceSummary: selfGate.reason,
+          selfAgentId: selfAgentIdStr,
+          selfHumanNullifier: selfNullifierStr,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .catch(() => {});
+    }
+
+    return NextResponse.json(
+      {
+        submissionId: selfGate.httpStatus === 503 ? undefined : blockedSubId,
+        status: selfGate.httpStatus === 503 ? "FAILED" : "REJECTED",
+        failedRule: selfGate.failedRule,
+        reauthUrl: selfGate.reauthUrl ?? null,
+        policyDecision: {
+          passed: false,
+          failedRule: selfGate.failedRule,
+          failedReason: selfGate.reason,
+          checks: [{ rule: selfGate.failedRule, passed: false, detail: selfGate.reason }],
+          estimatedUsdtAtomic: null,
+          quotedSpreadBps: null,
+        },
+        error: selfGate.reason,
+      },
+      { status: selfGate.httpStatus }
+    );
+  }
+
+  const verifiedSelfAgentId = selfGate.enforced ? selfGate.selfAgentId : null;
+  const verifiedSelfNullifier = selfGate.enforced
+    ? selfGate.selfHumanNullifierHash.toLowerCase()
+    : null;
+  const selfPolicyFields = selfGate.enforced
+    ? {
+        selfHumanVerified: true,
+        selfProofFresh: selfGate.identity.isProofFresh,
+        selfProviderMatches: selfGate.identity.providerMatchesSelf,
+        selfAgentId: selfGate.selfAgentId,
+        selfOlderThan: selfGate.identity.olderThan,
+        selfHumanNullifierHash: selfGate.selfHumanNullifierHash,
+      }
+    : {};
 
   // CASHBACK VOUCHER MODE: single-use HMAC-hashed voucher claim → instant autonomous Textile FX settlement
   if (syncedCampaign.verificationMode === "voucher") {
@@ -364,6 +451,8 @@ export async function POST(req: NextRequest) {
         deliverableNotes: parsed.data.deliverableNotes || reviewNote,
         deliverableHash: voucherDeliverableHash,
         status: "SUBMITTED",
+        selfAgentId: verifiedSelfAgentId,
+        selfHumanNullifier: verifiedSelfNullifier,
         createdAt: now,
         updatedAt: now,
       });
@@ -377,6 +466,8 @@ export async function POST(req: NextRequest) {
           deliverableNotes: parsed.data.deliverableNotes || reviewNote,
           status: "SUBMITTED",
           failedPolicyRule: null,
+          selfAgentId: verifiedSelfAgentId,
+          selfHumanNullifier: verifiedSelfNullifier,
           updatedAt: now,
         })
         .where(eq(schema.submissions.id, submissionId));
@@ -405,6 +496,8 @@ export async function POST(req: NextRequest) {
             minPassScore: syncedCampaign.minPassScore,
             createdAtMs: syncedCampaign.createdAt,
             creatorWallet: (syncedCampaign.creatorWallet as Address | null) ?? null,
+            requireSelfHuman: Boolean(syncedCampaign.requireSelfHuman),
+            selfMinAge: syncedCampaign.selfMinAge ?? 0,
           },
           stageIndex: selectedStage.stageIndex,
           contributorWallet: wallet,
@@ -415,6 +508,7 @@ export async function POST(req: NextRequest) {
           deliverableNotes: parsed.data.deliverableNotes || reviewNote,
           reviewerWallet: (syncedCampaign.creatorWallet as Address | null) ?? agentAddress,
           reviewNote,
+          ...selfPolicyFields,
         });
       });
 
@@ -635,6 +729,8 @@ export async function POST(req: NextRequest) {
         deliverableNotes: parsed.data.deliverableNotes,
         deliverableHash,
         status: "PENDING_REVIEW",
+        selfAgentId: verifiedSelfAgentId,
+        selfHumanNullifier: verifiedSelfNullifier,
         createdAt: now,
         updatedAt: now,
       });
@@ -651,6 +747,8 @@ export async function POST(req: NextRequest) {
           reviewNote: null,
           reviewedByWallet: null,
           reviewedAt: null,
+          selfAgentId: verifiedSelfAgentId,
+          selfHumanNullifier: verifiedSelfNullifier,
           updatedAt: now,
         })
         .where(eq(schema.submissions.id, submissionId));
@@ -680,6 +778,8 @@ export async function POST(req: NextRequest) {
       deliverableNotes: parsed.data.deliverableNotes,
       deliverableHash,
       status: "SUBMITTED",
+      selfAgentId: verifiedSelfAgentId,
+      selfHumanNullifier: verifiedSelfNullifier,
       createdAt: now,
       updatedAt: now,
     });
@@ -693,6 +793,8 @@ export async function POST(req: NextRequest) {
         deliverableNotes: parsed.data.deliverableNotes,
         status: "SUBMITTED",
         failedPolicyRule: null,
+        selfAgentId: verifiedSelfAgentId,
+        selfHumanNullifier: verifiedSelfNullifier,
         updatedAt: now,
       })
       .where(eq(schema.submissions.id, submissionId));
@@ -730,6 +832,8 @@ export async function POST(req: NextRequest) {
             autoRules,
             minAuthorFollowers: autoRules?.minAuthorFollowers ?? 10,
             minAccountAgeDays: autoRules?.minAccountAgeDays ?? 30,
+            requireSelfHuman: Boolean(syncedCampaign.requireSelfHuman),
+            selfMinAge: syncedCampaign.selfMinAge ?? 0,
           },
           stageIndex: selectedStage.stageIndex,
           contributorWallet: wallet,
@@ -739,6 +843,7 @@ export async function POST(req: NextRequest) {
           deliverableUrl,
           deliverableNotes: parsed.data.deliverableNotes,
           referralCode: parsed.data.referralCode,
+          ...selfPolicyFields,
         });
       });
 
@@ -821,6 +926,10 @@ export async function POST(req: NextRequest) {
     maxSpreadBps: campaignRow.maxSpreadBps,
     verificationVerdict: verification.verdict,
     minPassScore: campaignRow.minPassScore,
+    requireSelfHuman: Boolean(syncedCampaign.requireSelfHuman),
+    selfMinAge: syncedCampaign.selfMinAge ?? 0,
+    ...selfPolicyFields,
+    selfHumanPayoutCountInCampaign: selfGate.enforced ? selfGate.completedByHumanCount : 0,
   });
 
   if (!policyDecision.passed) {

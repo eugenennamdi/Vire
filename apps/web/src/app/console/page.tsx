@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Lightning, PaperPlaneTilt, Pause, Play } from "@phosphor-icons/react";
+import { ArrowUpRight, Lightning, PaperPlaneTilt, Pause, Play, ShieldCheck } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import {
   buildAttributionDataSuffix,
@@ -18,8 +18,8 @@ import {
 import { registerExactEvmScheme } from "@x402/evm/exact/client";
 import { useState } from "react";
 import { toast } from "sonner";
-import type { Address } from "viem";
-import { useAccount, useChainId, useSignTypedData, useSwitchChain, useWriteContract } from "wagmi";
+import { keccak256, stringToHex, type Address } from "viem";
+import { useAccount, useChainId, useSignMessage, useSignTypedData, useSwitchChain, useWriteContract } from "wagmi";
 import { celo } from "wagmi/chains";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,7 @@ import { Card } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { TokenIcon } from "@/components/ui/token-icon";
-import { truncateMiddle } from "@/lib/utils";
+import { cn, truncateMiddle } from "@/lib/utils";
 
 interface VaultApiResponse {
   deployed: boolean;
@@ -40,6 +40,14 @@ interface VaultApiResponse {
   attributionCode: string;
   agentId?: string | null;
   selfAgentId?: string | null;
+  selfStatus?: {
+    verified: boolean;
+    isProofFresh: boolean;
+    providerMatchesSelf: boolean;
+    olderThan: number | null;
+    proofExpiresAtIso: string | null;
+    agentId: string | null;
+  } | null;
   x402PayTo?: Address | null;
   error?: string;
 }
@@ -48,10 +56,12 @@ export default function ConsolePage() {
   const { address: connectedWallet } = useAccount();
   const chainId = useChainId();
   const { switchChainAsync } = useSwitchChain();
+  const { signMessageAsync } = useSignMessage();
   const { signTypedDataAsync } = useSignTypedData();
   const { writeContractAsync, isPending: isVaultActionPending } = useWriteContract();
 
   const [x402AssetMode, setX402AssetMode] = useState<"default" | "cngn">("default");
+  const [x402RequireSelf, setX402RequireSelf] = useState(false);
   const [x402UrlInput, setX402UrlInput] = useState("https://github.com/eugenennamdi/Vire");
   const [x402Status, setX402Status] = useState<number | null>(null);
   const [x402LatencyMs, setX402LatencyMs] = useState<number | null>(null);
@@ -90,6 +100,28 @@ export default function ConsolePage() {
     }
   }
 
+  function buildX402Endpoint(): string {
+    const qs = new URLSearchParams();
+    if (x402AssetMode === "cngn") qs.set("asset", "cngn");
+    if (x402RequireSelf) qs.set("requireSelf", "true");
+    const suffix = qs.toString();
+    return suffix ? `/api/x402/verify?${suffix}` : "/api/x402/verify";
+  }
+
+  async function buildSelfHeaders(endpoint: string, body: string): Promise<Record<string, string>> {
+    if (!connectedWallet) return {};
+    const timestamp = Date.now().toString();
+    const bodyHash = keccak256(stringToHex(body));
+    const messageHash = keccak256(stringToHex(`${timestamp}POST${endpoint}${bodyHash}`));
+    toast.message("Sign Self Agent ID request proof in your wallet…");
+    const signature = await signMessageAsync({ message: { raw: messageHash } });
+    return {
+      "x-self-agent-address": connectedWallet,
+      "x-self-agent-signature": signature,
+      "x-self-agent-timestamp": timestamp,
+    };
+  }
+
   async function handleProbeX402() {
     setIsTestingX402(true);
     setX402Status(null);
@@ -100,7 +132,7 @@ export default function ConsolePage() {
 
     const start = performance.now();
     try {
-      const url = x402AssetMode === "cngn" ? "/api/x402/verify?asset=cngn" : "/api/x402/verify";
+      const url = buildX402Endpoint();
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -124,9 +156,15 @@ export default function ConsolePage() {
         }
       }
       const text = await res.text();
-      setX402Body(text || "{}");
+      try {
+        setX402Body(JSON.stringify(JSON.parse(text), null, 2));
+      } catch {
+        setX402Body(text || "{}");
+      }
       if (res.status === 402) {
         toast.success("HTTP 402 challenge received");
+      } else if (res.status === 401 || res.status === 403) {
+        toast.message("Blocked by Self Agent ID gate before x402");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Probe request failed";
@@ -154,7 +192,7 @@ export default function ConsolePage() {
       if (chainId !== celo.id && switchChainAsync) {
         await switchChainAsync({ chainId: celo.id });
       }
-      const endpoint = x402AssetMode === "cngn" ? "/api/x402/verify?asset=cngn" : "/api/x402/verify";
+      const endpoint = buildX402Endpoint();
       const payloadBody = JSON.stringify({
         deliverableUrl: x402UrlInput.trim() || "https://github.com/eugenennamdi/Vire",
         deliverableType: "qa_bug",
@@ -163,19 +201,34 @@ export default function ConsolePage() {
         rewardLocalHuman: "3000",
       });
 
-      // Step 1: Fetch live HTTP 402 challenge
+      const selfHeaders = x402RequireSelf ? await buildSelfHeaders(endpoint, payloadBody) : {};
+
+      // Step 1: Fetch live HTTP 402 challenge (Self-verified first when requireSelf=true)
       const challengeRes = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...selfHeaders,
+        },
         body: payloadBody,
       });
       const reqHeader =
         challengeRes.headers.get("payment-required") ??
         challengeRes.headers.get("x-payment-required");
       if (challengeRes.status !== 402 || !reqHeader) {
+        setX402LatencyMs(Math.round(performance.now() - start));
         setX402Status(challengeRes.status);
-        setX402Body(await challengeRes.text());
-        throw new Error(`Expected HTTP 402 challenge, got HTTP ${challengeRes.status}`);
+        const errText = await challengeRes.text();
+        try {
+          setX402Body(JSON.stringify(JSON.parse(errText), null, 2));
+        } catch {
+          setX402Body(errText);
+        }
+        throw new Error(
+          challengeRes.status === 403 || challengeRes.status === 401
+            ? `Self Agent ID gate rejected this wallet (HTTP ${challengeRes.status}) — no $0.05 charged`
+            : `Expected HTTP 402 challenge, got HTTP ${challengeRes.status}`
+        );
       }
       const paymentRequired = decodePaymentRequiredHeader(reqHeader);
       setX402DecodedHeader(JSON.stringify(paymentRequired, null, 2));
@@ -204,12 +257,13 @@ export default function ConsolePage() {
       const paymentPayload = await client.createPaymentPayload(paymentRequired);
       const signatureHeader = encodePaymentSignatureHeader(paymentPayload);
 
-      // Step 3: Submit signed payment to Celo x402 facilitator + receive signed Vire attestation
+      // Step 3: Submit signed payment (+ Self headers if enabled) to Celo x402 facilitator
       const paidRes = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "PAYMENT-SIGNATURE": signatureHeader,
+          ...selfHeaders,
         },
         body: payloadBody,
       });
@@ -251,7 +305,34 @@ export default function ConsolePage() {
   }
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://usevire.xyz";
-  const sdkSnippet = `import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+  const sdkSnippet = x402RequireSelf
+    ? `import { SelfAgent } from "@selfxyz/agent-sdk";
+import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+
+const selfAgent = new SelfAgent({ privateKey: process.env.AGENT_KEY, network: "mainnet" });
+const client = new x402Client();
+client.setSpendControls({ maxAmountPerPayment: "$1" });
+client.register("eip155:*", new ExactEvmScheme(privateKeyToAccount(process.env.AGENT_KEY)));
+
+const url = "${origin}/api/x402/verify?requireSelf=true";
+const body = JSON.stringify({
+  deliverableUrl: "https://github.com/eugenennamdi/Vire",
+  deliverableType: "qa_bug",
+  criteria: "Reproducible bug report with environment details",
+  corridor: "cNGN",
+  rewardLocalHuman: "3000"
+});
+const selfHeaders = await selfAgent.signRequest("POST", url, body);
+const payFetch = wrapFetchWithPayment(fetch, client);
+const res = await payFetch(url, {
+  method: "POST",
+  headers: { "Content-Type": "application/json", ...selfHeaders },
+  body
+});
+console.log(await res.json());`
+    : `import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -336,7 +417,11 @@ console.log(await res.json());`;
                 },
                 {
                   label: "Self Agent ID",
-                  value: vault?.selfAgentId ? `Verified #${vault.selfAgentId}` : "Verified #239",
+                  value: vault?.selfStatus?.verified
+                    ? `#${vault.selfStatus.agentId ?? vault.selfAgentId ?? "239"} · Fresh${vault.selfStatus.olderThan ? ` · ${vault.selfStatus.olderThan}+` : ""}`
+                    : vault?.selfAgentId
+                      ? `Verified #${vault.selfAgentId}`
+                      : "Verified #239",
                   href: `https://celoscan.io/nft/${CELO_CONTRACTS.SELF_AGENT_ID_REGISTRY}/${vault?.selfAgentId ?? "239"}`,
                   copy: false,
                 },
@@ -434,7 +519,7 @@ console.log(await res.json());`;
         <Card className="vire-enter vire-delay-1 min-w-0 overflow-hidden lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] bg-[#FAFAFB] px-5 py-3.5">
             <h2 className="font-mono text-[12.5px] font-medium text-[#0A0A0C]">
-              POST /api/x402/verify
+              POST {buildX402Endpoint()}
             </h2>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -446,6 +531,20 @@ console.log(await res.json());`;
                   { value: "cngn", label: "cNGN", icon: <TokenIcon symbol="cNGN" size={15} /> },
                 ]}
               />
+              <button
+                type="button"
+                onClick={() => setX402RequireSelf((prev) => !prev)}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-mono text-[11.5px] font-medium transition-all",
+                  x402RequireSelf
+                    ? "bg-[#0A0A0C] text-white"
+                    : "bg-white text-[#52525B] ring-1 ring-black/[0.09] hover:text-[#0A0A0C]"
+                )}
+                title="Enforce signed Self Agent ID human proof before x402 settlement"
+              >
+                <ShieldCheck weight={x402RequireSelf ? "fill" : "regular"} className="h-3.5 w-3.5" />
+                Self Gate {x402RequireSelf ? "ON" : "OFF"}
+              </button>
               <Button
                 size="sm"
                 variant="outlineStrong"
@@ -453,7 +552,7 @@ console.log(await res.json());`;
                 onClick={handleProbeX402}
               >
                 <PaperPlaneTilt weight="fill" className="h-3.5 w-3.5" />
-                {isTestingX402 ? "Probing…" : "Probe 402"}
+                {isTestingX402 ? "Probing…" : x402RequireSelf ? "Probe Gate" : "Probe 402"}
               </Button>
               <Button
                 size="sm"
@@ -490,15 +589,29 @@ console.log(await res.json());`;
               <div className="space-y-4">
                 <div className="vire-well flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 font-mono text-xs">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <Badge tone={x402Status === 200 ? "positive" : x402Status === 402 ? "ink" : "outline"}>
+                    <Badge
+                      tone={
+                        x402Status === 200
+                          ? "positive"
+                          : x402Status === 402
+                            ? "ink"
+                            : x402Status === 401 || x402Status === 403
+                              ? "destructive"
+                              : "outline"
+                      }
+                    >
                       HTTP {x402Status}
                     </Badge>
                     <span className="text-[#3F3F46]">
                       {x402Status === 200
-                        ? "x402 Paid & Verified"
+                        ? x402RequireSelf
+                          ? "Self-Verified + x402 Paid"
+                          : "x402 Paid & Verified"
                         : x402Status === 402
                           ? "x402 v2 Payment Required"
-                          : "Response received"}
+                          : x402Status === 401 || x402Status === 403
+                            ? "Blocked by Self Agent ID Gate"
+                            : "Response received"}
                     </span>
                     {x402SettledTx && (
                       <a

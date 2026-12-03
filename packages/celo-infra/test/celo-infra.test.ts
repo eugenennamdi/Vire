@@ -12,14 +12,21 @@ import {
   buildAgentCardManifest,
   buildGiveFeedbackCall,
   buildSelfRegistrationLink,
+  canonicalizeSelfSigningUrl,
   CeloBuyClient,
   computeSelfAgentKey,
+  computeSelfBodyHash,
+  computeSelfHumanNullifierHash,
   computeSelfRegistrationChallenge,
   decodeAttributionSuffix,
   parseX402PaymentResponseHeader,
   resolveSafeFeeCurrency,
   SELF_AGENT_CONFIG,
+  SELF_AGENT_HEADERS,
   sendTaggedErc20Transfer,
+  signSelfAgentRequest,
+  verifySelfAgentRequest,
+  type SelfAgentStatus,
 } from "../src/index.js";
 
 describe("packages/celo-infra security & protocol guards", () => {
@@ -364,5 +371,220 @@ describe("packages/celo-infra security & protocol guards", () => {
     }
     expect(taggedCalls).toHaveLength(4);
     expect(untaggedCalls).toHaveLength(0);
+  });
+
+  it("signs & verifies Self Agent ID HTTP requests identically to @selfxyz/agent-sdk and enforces all fail-closed checks", async () => {
+    // 1. Canonical URL & empty body hash match @selfxyz/agent-sdk v0.3.1
+    expect(canonicalizeSelfSigningUrl("https://usevire.xyz/api/x402/verify?requireSelf=true")).toBe(
+      "/api/x402/verify?requireSelf=true"
+    );
+    expect(canonicalizeSelfSigningUrl("/api/x402/verify?requireSelf=true")).toBe(
+      "/api/x402/verify?requireSelf=true"
+    );
+    expect(computeSelfBodyHash("")).toBe(
+      "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+    );
+    expect(computeSelfBodyHash(undefined)).toBe(computeSelfBodyHash(""));
+
+    // 2. Privacy-preserving nullifier hash is deterministic and hides raw nullifier
+    expect(computeSelfHumanNullifierHash(0n)).toBeNull();
+    const rawNull = 0x210623877b54abcdef1234567890abcdef1234567890abcdef1234567890abcden;
+    const h1 = computeSelfHumanNullifierHash(rawNull);
+    const h2 = computeSelfHumanNullifierHash(rawNull);
+    expect(h1).toBe(h2);
+    expect(h1).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(h1?.toLowerCase()).not.toContain("210623877b54");
+
+    const agentAccount = privateKeyToAccount(
+      "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    );
+    const attackerAccount = privateKeyToAccount(
+      "0xabcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    );
+    const body = JSON.stringify({ deliverableUrl: "https://github.com/eugenennamdi/Vire" });
+    const url = "/api/x402/verify?requireSelf=true";
+    const nowMs = 1_796_340_000_000;
+
+    const makeIdentity = (overrides: Partial<SelfAgentStatus> = {}): SelfAgentStatus => ({
+      agentAddress: agentAccount.address,
+      agentKey: computeSelfAgentKey(agentAccount.address),
+      nonce: 1n,
+      isVerified: true,
+      isRegistered: true,
+      hasHumanProof: true,
+      isProofFresh: true,
+      proofExpiresAt: Math.floor(nowMs / 1000) + 86400 * 300,
+      proofExpiresAtIso: new Date(nowMs + 86400_000 * 300).toISOString(),
+      providerAddress: "0x1111111111111111111111111111111111111111",
+      providerMatchesSelf: true,
+      humanNullifierHash: h1,
+      agentCountForHuman: 1,
+      olderThan: 18,
+      reauthUrl: null,
+      agentId: 239n,
+      ...overrides,
+    });
+
+    const headers = await signSelfAgentRequest({
+      account: agentAccount,
+      method: "POST",
+      url: `https://usevire.xyz${url}`,
+      body,
+      timestamp: String(nowMs),
+    });
+
+    // Happy path (including absolute URL -> relative URL canonical match)
+    const seen = new Set<string>();
+    const checkReplay = async (sigHash: string) => {
+      if (seen.has(sigHash)) return true;
+      seen.add(sigHash);
+      return false;
+    };
+
+    const okRes = await verifySelfAgentRequest({
+      headers,
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs: nowMs + 2_000,
+      minAge: 18,
+      maxAgentsPerHuman: 1,
+      checkReplay,
+      getIdentity: async () => makeIdentity(),
+    });
+    expect(okRes.ok).toBe(true);
+    expect(okRes.status).toBe(200);
+    expect(okRes.code).toBe("VERIFIED");
+    expect(okRes.identity?.agentId).toBe(239n);
+
+    // Replay MUST fail
+    const replayRes = await verifySelfAgentRequest({
+      headers,
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs: nowMs + 3_000,
+      checkReplay,
+      getIdentity: async () => makeIdentity(),
+    });
+    expect(replayRes.ok).toBe(false);
+    expect(replayRes.status).toBe(401);
+    expect(replayRes.code).toBe("REPLAYED_SIGNATURE");
+
+    // Tampered body MUST fail (recovered signer won't match declared address)
+    const tamperedBodyRes = await verifySelfAgentRequest({
+      headers,
+      method: "POST",
+      url,
+      rawBody: JSON.stringify({ deliverableUrl: "https://evil.example/tampered" }),
+      nowMs: nowMs + 2_000,
+      getIdentity: async () => makeIdentity(),
+    });
+    expect(tamperedBodyRes.ok).toBe(false);
+    expect(tamperedBodyRes.status).toBe(401);
+
+    // Spoofed x-self-agent-address header signed by attacker MUST fail
+    const attackerHeaders = await signSelfAgentRequest({
+      account: attackerAccount,
+      method: "POST",
+      url,
+      body,
+      timestamp: String(nowMs),
+    });
+    const spoofedRes = await verifySelfAgentRequest({
+      headers: {
+        ...attackerHeaders,
+        [SELF_AGENT_HEADERS.ADDRESS]: agentAccount.address,
+      },
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs: nowMs + 1_000,
+      getIdentity: async () => makeIdentity(),
+    });
+    expect(spoofedRes.ok).toBe(false);
+    expect(spoofedRes.code).toBe("SIGNER_MISMATCH");
+
+    // Expired timestamp (>5m) MUST fail
+    const staleRes = await verifySelfAgentRequest({
+      headers,
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs: nowMs + 6 * 60_000,
+      getIdentity: async () => makeIdentity(),
+    });
+    expect(staleRes.ok).toBe(false);
+    expect(staleRes.code).toBe("TIMESTAMP_EXPIRED");
+
+    // Missing headers MUST fail
+    const missingRes = await verifySelfAgentRequest({
+      headers: {},
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs,
+      getIdentity: async () => makeIdentity(),
+    });
+    expect(missingRes.ok).toBe(false);
+    expect(missingRes.code).toBe("MISSING_SELF_HEADERS");
+
+    // Expired on-chain proof (even when isRegistered=true!) MUST fail with PROOF_EXPIRED + reauthUrl
+    const expiredProofRes = await verifySelfAgentRequest({
+      headers,
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs: nowMs + 1_000,
+      getIdentity: async () =>
+        makeIdentity({
+          isVerified: false,
+          isRegistered: true,
+          isProofFresh: false,
+          reauthUrl: "https://agent-api.self.xyz/api/agent/refresh?agentId=239",
+        }),
+    });
+    expect(expiredProofRes.ok).toBe(false);
+    expect(expiredProofRes.status).toBe(403);
+    expect(expiredProofRes.code).toBe("PROOF_EXPIRED");
+    expect(expiredProofRes.reauthUrl).toContain("agentId=239");
+
+    // Wrong proof provider MUST fail
+    const badProviderRes = await verifySelfAgentRequest({
+      headers,
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs: nowMs + 1_000,
+      getIdentity: async () => makeIdentity({ isVerified: false, providerMatchesSelf: false }),
+    });
+    expect(badProviderRes.ok).toBe(false);
+    expect(badProviderRes.code).toBe("INVALID_PROOF_PROVIDER");
+
+    // Age requirement 21+ when credential is 18+ MUST fail
+    const underageRes = await verifySelfAgentRequest({
+      headers,
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs: nowMs + 1_000,
+      minAge: 21,
+      getIdentity: async () => makeIdentity({ olderThan: 18 }),
+    });
+    expect(underageRes.ok).toBe(false);
+    expect(underageRes.code).toBe("AGE_REQUIREMENT_NOT_MET");
+
+    // Sybil limit exceeded MUST fail
+    const sybilRes = await verifySelfAgentRequest({
+      headers,
+      method: "POST",
+      url,
+      rawBody: body,
+      nowMs: nowMs + 1_000,
+      maxAgentsPerHuman: 1,
+      getIdentity: async () => makeIdentity({ agentCountForHuman: 2 }),
+    });
+    expect(sybilRes.ok).toBe(false);
+    expect(sybilRes.code).toBe("SYBIL_LIMIT_EXCEEDED");
   });
 });

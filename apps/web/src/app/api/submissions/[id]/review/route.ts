@@ -10,6 +10,7 @@ import {
   mergeCampaignWithOnchain,
   withSettlementAgentLock,
 } from "@/lib/runtime";
+import { evaluateCampaignSelfHumanGate } from "@/lib/self-gate";
 import { verifyWalletSessionCookie, WALLET_SESSION_COOKIE } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -139,6 +140,44 @@ export async function POST(
   const onchainState = onchainMap.get(campRow.id.toLowerCase());
   const canSettleOnchain = Boolean(onchainState?.exists && onchainState.active);
 
+  // Re-verify Self Agent ID freshness & cross-wallet uniqueness at approval time (closes TOCTOU expiry/Sybil gap)
+  const contributorWalletAddr = getAddress(sub.contributorWallet);
+  const selfGate = await evaluateCampaignSelfHumanGate({
+    campaignId: syncedCampaign.id,
+    contributorWallet: contributorWalletAddr,
+    requireSelfHuman: Boolean(syncedCampaign.requireSelfHuman),
+    selfMinAge: syncedCampaign.selfMinAge ?? 0,
+    maxPayoutsPerRecipient: syncedCampaign.maxPayoutsPerRecipient,
+    excludeSubmissionId: sub.id,
+  });
+
+  if (!selfGate.passed) {
+    if (selfGate.httpStatus !== 503) {
+      await db
+        .update(schema.submissions)
+        .set({
+          status: "REJECTED",
+          policyPassed: false,
+          failedPolicyRule: selfGate.failedRule,
+          policyDetailsJson: JSON.stringify([
+            { rule: selfGate.failedRule, passed: false, detail: selfGate.reason },
+          ]),
+          aiReason: selfGate.reason,
+          updatedAt: now,
+        })
+        .where(eq(schema.submissions.id, sub.id));
+    }
+    return NextResponse.json(
+      {
+        submissionId: sub.id,
+        status: selfGate.httpStatus === 503 ? "FAILED" : "REJECTED",
+        failedRule: selfGate.failedRule,
+        error: selfGate.reason,
+      },
+      { status: selfGate.httpStatus }
+    );
+  }
+
   // Atomic claim lock: only ONE concurrent review request can transition PENDING_REVIEW/REFUNDED/FAILED -> VERIFYING
   const claimed = await db
     .update(schema.submissions)
@@ -147,6 +186,12 @@ export async function POST(
       reviewedByWallet: reviewerWallet.toLowerCase(),
       reviewNote: parsed.data.note?.trim() || "Approved by campaign owner.",
       reviewedAt: now,
+      ...(selfGate.enforced
+        ? {
+            selfAgentId: selfGate.selfAgentId,
+            selfHumanNullifier: selfGate.selfHumanNullifierHash.toLowerCase(),
+          }
+        : {}),
       updatedAt: now,
     })
     .where(and(eq(schema.submissions.id, sub.id), inArray(schema.submissions.status, [...retryableStatuses])))
@@ -182,15 +227,27 @@ export async function POST(
           minPassScore: syncedCampaign.minPassScore,
           createdAtMs: syncedCampaign.createdAt,
           creatorWallet: (syncedCampaign.creatorWallet as Address | null) ?? null,
+          requireSelfHuman: Boolean(syncedCampaign.requireSelfHuman),
+          selfMinAge: syncedCampaign.selfMinAge ?? 0,
         },
         stageIndex: selectedStage.stageIndex,
-        contributorWallet: getAddress(sub.contributorWallet),
+        contributorWallet: contributorWalletAddr,
         identityVerified: Boolean(contributor),
         identityHandle: contributor?.identityHandle ?? sub.contributorWallet.slice(0, 10),
         deliverableUrl: sub.deliverableUrl,
         deliverableNotes: sub.deliverableNotes,
         reviewerWallet,
         reviewNote: parsed.data.note,
+        ...(selfGate.enforced
+          ? {
+              selfHumanVerified: true,
+              selfProofFresh: selfGate.identity.isProofFresh,
+              selfProviderMatches: selfGate.identity.providerMatchesSelf,
+              selfAgentId: selfGate.selfAgentId,
+              selfOlderThan: selfGate.identity.olderThan,
+              selfHumanNullifierHash: selfGate.selfHumanNullifierHash,
+            }
+          : {}),
       });
     });
 

@@ -30,6 +30,8 @@ export const campaigns = sqliteTable("campaigns", {
   autoRulesJson: text("auto_rules_json"),
   inviteCodeHash: text("invite_code_hash"),
   endsAt: integer("ends_at"),
+  requireSelfHuman: integer("require_self_human", { mode: "boolean" }).notNull().default(false),
+  selfMinAge: integer("self_min_age").notNull().default(0),
   hidden: integer("hidden", { mode: "boolean" }).notNull().default(false),
   createdTxHash: text("created_tx_hash"),
   createdViaX402TxHash: text("created_via_x402_tx_hash"),
@@ -70,6 +72,8 @@ export const submissions = sqliteTable("submissions", {
   reviewedByWallet: text("reviewed_by_wallet"),
   reviewNote: text("review_note"),
   reviewedAt: integer("reviewed_at"),
+  selfAgentId: text("self_agent_id"),
+  selfHumanNullifier: text("self_human_nullifier"),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
@@ -124,6 +128,8 @@ export const settlements = sqliteTable("settlements", {
   offrampUrl: text("offramp_url").notNull(),
   erc8004Rated: integer("erc8004_rated", { mode: "boolean" }).notNull().default(false),
   erc8004FeedbackTxHash: text("erc8004_feedback_tx_hash"),
+  selfAgentId: text("self_agent_id"),
+  selfHumanNullifier: text("self_human_nullifier"),
   settledAt: integer("settled_at").notNull(),
 });
 
@@ -166,6 +172,13 @@ export const x402Inflows = sqliteTable("x402_inflows", {
   amountAtomic: text("amount_atomic").notNull(),
   settlementTxHash: text("settlement_tx_hash").notNull(),
   blockNumber: integer("block_number"),
+  selfAgentId: text("self_agent_id"),
+  selfHumanNullifier: text("self_human_nullifier"),
   metadataJson: text("metadata_json"),
   createdAt: integer("created_at").notNull(),
+});
+
+export const selfReplayGuards = sqliteTable("self_replay_guards", {
+  sigHash: text("sig_hash").primaryKey(),
+  expiresAt: integer("expires_at").notNull(),
 });

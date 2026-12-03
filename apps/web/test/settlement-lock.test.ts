@@ -69,4 +69,25 @@ describe("withSettlementAgentLock distributed EOA lease", () => {
     });
     expect(result).toBe("recovered");
   });
+
+  it("enforces atomic single-use Self signature replay guard across concurrent requests and prunes expired entries", async () => {
+    const { claimSelfReplaySignature } = await import("../src/db/index.js");
+    const sigHash = "0x" + "ab".repeat(32);
+    const futureExpiry = Date.now() + 60_000;
+
+    // Two concurrent identical requests: exactly ONE claims (false), ONE is blocked as replay (true)
+    const [r1, r2] = await Promise.all([
+      claimSelfReplaySignature(sigHash, futureExpiry),
+      claimSelfReplaySignature(sigHash, futureExpiry),
+    ]);
+    expect([r1, r2].sort()).toEqual([false, true]);
+
+    // Subsequent replay is always rejected (true)
+    expect(await claimSelfReplaySignature(sigHash, futureExpiry)).toBe(true);
+
+    // Expired entry is pruned cleanly and does not accumulate forever
+    const expiredHash = "0x" + "cd".repeat(32);
+    expect(await claimSelfReplaySignature(expiredHash, Date.now() - 1_000)).toBe(false);
+    expect(await claimSelfReplaySignature(expiredHash, Date.now() + 60_000)).toBe(false);
+  });
 });

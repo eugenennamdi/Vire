@@ -100,6 +100,8 @@ export async function POST(req: NextRequest) {
         cooldownHours: 12,
         maxSpreadBps: d.maxSpreadBps,
         minPassScore: d.minPassScore,
+        requireSelfHuman: d.requireSelfHuman,
+        selfMinAge: d.requireSelfHuman ? d.selfMinAge : 0,
         active: false,
         createdViaX402TxHash: null,
         createdAt: Date.now(),

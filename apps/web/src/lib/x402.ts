@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { parseX402PaymentResponseHeader } from "@vire/celo-infra";
+import {
+  parseX402PaymentResponseHeader,
+  SELF_AGENT_HEADERS,
+  verifySelfAgentRequest,
+  type SelfAgentStatus,
+} from "@vire/celo-infra";
 import { CELO_TOKENS, DEFAULT_X402_FACILITATOR_URL } from "@vire/shared";
 import { HTTPFacilitatorClient, x402ResourceServer } from "@x402/core/server";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { withX402 } from "@x402/next";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress, isAddress, type Address } from "viem";
-import { ensureDatabaseReady, getDb, schema } from "@/db";
-import { getAgentAddress } from "./runtime";
+import { claimSelfReplaySignature, ensureDatabaseReady, getDb, schema } from "@/db";
+import { getAgentAddress, getPublicClient } from "./runtime";
 import { buildCeloX402RouteConfig, CELO_MAINNET_CAIP2 } from "./x402-config";
 
 export { buildCeloX402RouteConfig, CELO_MAINNET_CAIP2 };
@@ -61,16 +66,22 @@ async function getInitializedX402ResourceServer(): Promise<x402ResourceServer> {
 }
 
 /**
- * Execute a Next.js route handler wrapped with official `@x402/next` `withX402` protection
- * and log every settled x402 payment into the public `x402_inflows` audit ledger.
+ * Execute a Next.js route handler wrapped with official `@x402/next` `withX402` protection,
+ * optional Self Agent ID cryptographic verification (`?requireSelf=true` or signed `x-self-agent-*` headers),
+ * and full audit logging of every settled x402 payment into `x402_inflows`.
  */
 export async function executeX402ProtectedRoute(params: {
   req: NextRequest;
   routePath: string;
   usdtAtomicAmount: string;
   description: string;
-  handler: (req: NextRequest) => Promise<NextResponse>;
-  onSettled?: (txHash: string, response: NextResponse) => Promise<void>;
+  selfAuth?: {
+    required?: boolean;
+    minAge?: number;
+    maxAgentsPerHuman?: number;
+  };
+  handler: (req: NextRequest, selfIdentity: SelfAgentStatus | null) => Promise<NextResponse>;
+  onSettled?: (txHash: string, response: NextResponse, selfIdentity: SelfAgentStatus | null) => Promise<void>;
 }): Promise<NextResponse> {
   const payTo = getX402PayToAddress();
   if (!payTo) {
@@ -80,6 +91,61 @@ export async function executeX402ProtectedRoute(params: {
       },
       { status: 503 }
     );
+  }
+
+  const requireSelfParam = params.req.nextUrl.searchParams.get("requireSelf")?.toLowerCase();
+  const minAgeParam = Number(params.req.nextUrl.searchParams.get("minAge") || "0");
+  const minAge =
+    params.selfAuth?.minAge ?? (minAgeParam === 18 || minAgeParam === 21 ? minAgeParam : 0);
+  const requireSelf = Boolean(
+    params.selfAuth?.required || requireSelfParam === "true" || requireSelfParam === "1" || minAge > 0
+  );
+
+  const hasSelfHeaders = Boolean(
+    params.req.headers.get(SELF_AGENT_HEADERS.SIGNATURE) ||
+      params.req.headers.get(SELF_AGENT_HEADERS.TIMESTAMP)
+  );
+
+  let verifiedSelfIdentity: SelfAgentStatus | null = null;
+  if (requireSelf || hasSelfHeaders) {
+    const rawBody = await params.req.clone().text().catch(() => "");
+    if (rawBody.length > 64 * 1024) {
+      return NextResponse.json(
+        { error: "Request body exceeds 64 KB limit for Self-signed x402 calls.", code: "PAYLOAD_TOO_LARGE" },
+        { status: 413 }
+      );
+    }
+    const hasPaymentHeader = Boolean(
+      params.req.headers.get("payment-signature") || params.req.headers.get("x-payment")
+    );
+    const verification = await verifySelfAgentRequest({
+      headers: params.req.headers,
+      method: params.req.method,
+      url: params.req.nextUrl.pathname + params.req.nextUrl.search,
+      rawBody,
+      publicClient: getPublicClient(),
+      minAge,
+      maxAgentsPerHuman: params.selfAuth?.maxAgentsPerHuman ?? 0,
+      // Consume distributed replay nonce on paid execution so @x402/fetch 402-challenge -> retry works seamlessly
+      // while blocking any replay of a paid request across serverless instances.
+      checkReplay: hasPaymentHeader ? claimSelfReplaySignature : undefined,
+    });
+
+    if (!verification.ok || !verification.identity) {
+      return NextResponse.json(
+        {
+          error: verification.reason,
+          code: verification.code,
+          requireSelf: true,
+          minAge,
+          reauthUrl: verification.reauthUrl ?? null,
+          docsUrl: "https://docs.self.xyz/docs/agent-id/overview/",
+        },
+        { status: verification.status }
+      );
+    }
+
+    verifiedSelfIdentity = verification.identity;
   }
 
   const cngnOnly = params.req.nextUrl.searchParams.get("asset")?.toLowerCase() === "cngn";
@@ -92,7 +158,7 @@ export async function executeX402ProtectedRoute(params: {
 
   const server = await getInitializedX402ResourceServer();
   const wrapped = withX402(
-    params.handler,
+    (paidReq) => params.handler(paidReq, verifiedSelfIdentity),
     { [params.routePath]: routeConfig },
     server,
     undefined,
@@ -131,11 +197,13 @@ export async function executeX402ProtectedRoute(params: {
         amountAtomic: typeof raw.amount === "string" ? raw.amount : params.usdtAtomicAmount,
         settlementTxHash: settled.txHash,
         blockNumber: typeof extra.blockNumber === "number" ? extra.blockNumber : null,
+        selfAgentId: verifiedSelfIdentity ? verifiedSelfIdentity.agentId.toString() : null,
+        selfHumanNullifier: verifiedSelfIdentity?.humanNullifierHash?.toLowerCase() ?? null,
         metadataJson: JSON.stringify(raw),
         createdAt: Date.now(),
       });
       if (params.onSettled) {
-        await params.onSettled(settled.txHash, response);
+        await params.onSettled(settled.txHash, response, verifiedSelfIdentity);
       }
     }
   }

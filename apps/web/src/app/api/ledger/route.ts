@@ -84,6 +84,7 @@ export async function GET(req: NextRequest) {
       offrampUrl: s.offrampUrl,
       erc8004Rated: s.erc8004Rated,
       erc8004FeedbackTxHash: s.erc8004FeedbackTxHash,
+      selfAgentId: s.selfAgentId ?? null,
       settledAt: s.settledAt,
     };
   });
@@ -104,7 +105,7 @@ export async function GET(req: NextRequest) {
         contributorWallet: sub.contributorWallet,
         deliverableUrl: isPrivate
           ? null
-          : sub.deliverableUrl.startsWith("voucher://")
+          : sub.deliverableUrl.startsWith("voucher://") || sub.deliverableUrl.startsWith("self://")
             ? null
             : sub.deliverableUrl,
         failedPolicyRule: sub.failedPolicyRule,
@@ -113,6 +114,7 @@ export async function GET(req: NextRequest) {
         aiReason: isPrivate ? "Blocked (private campaign details redacted)." : sub.aiReason,
         policyDetails: isPrivate ? [] : (sub.policyDetailsJson ? JSON.parse(sub.policyDetailsJson) : []),
         buyPaymentTxHash: buyRow?.paymentTxHash ?? null,
+        selfAgentId: sub.selfAgentId ?? null,
         createdAt: sub.createdAt,
       };
     });
@@ -147,9 +149,14 @@ export async function GET(req: NextRequest) {
       settlementTxHash: x.settlementTxHash,
       txUrl: celoscanTxUrl(x.settlementTxHash),
       blockNumber: x.blockNumber,
+      selfAgentId: x.selfAgentId ?? null,
       createdAt: x.createdAt,
     };
   });
+
+  const totalSelfVerifiedActions =
+    allSettlements.filter((s) => Boolean(s.selfAgentId)).length +
+    allX402Inflows.filter((x) => Boolean(x.selfAgentId)).length;
 
   return NextResponse.json({
     metrics: {
@@ -163,6 +170,7 @@ export async function GET(req: NextRequest) {
       totalPaidBuyCalls: allBuyPayments.filter((b) => !b.dryRun && b.paymentTxHash).length,
       totalBuyCallsRecorded: allBuyPayments.length,
       totalX402Inflows: allX402Inflows.length,
+      totalSelfVerifiedActions,
     },
     completedSettlements: completedRows,
     rejectedClaims: rejectedRows,

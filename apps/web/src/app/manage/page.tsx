@@ -59,6 +59,7 @@ interface ManagedSubmission {
   status: string;
   reviewNote: string | null;
   aiReason: string | null;
+  selfAgentId?: string | null;
   createdAt: number;
   updatedAt: number;
   settlement: {
@@ -104,6 +105,8 @@ interface OwnedCampaign {
   fiatCode?: string;
   visibility: "public" | "unlisted";
   verificationMode: "auto" | "manual" | "voucher";
+  requireSelfHuman?: boolean;
+  selfMinAge?: number;
   requiresInviteCode: boolean;
   endsAt: number | null;
   isExpired: boolean;
@@ -144,6 +147,7 @@ interface MySubmissionItem {
   status: string;
   reviewNote: string | null;
   aiReason: string | null;
+  selfAgentId?: string | null;
   createdAt: number;
   updatedAt: number;
   settlement: {
@@ -716,6 +720,11 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
                             <Badge tone="outline">
                               {camp.visibility === "unlisted" ? "Link-only" : "Public"}
                             </Badge>
+                            {camp.requireSelfHuman && (
+                              <Badge tone="ink">
+                                Self human{camp.selfMinAge ? ` · ${camp.selfMinAge}+` : ""}
+                              </Badge>
+                            )}
                             {camp.requiresInviteCode && <Badge tone="outline">Passcode</Badge>}
                           </div>
                           <h2 className="mt-2 text-[18px] font-medium tracking-[-0.02em] text-[#0A0A0C]">
@@ -1091,6 +1100,9 @@ function ManagePageInner({ privyWalletAddress, privySignMessage }: ManagePageInn
                                   <span className="font-mono text-[11px] text-[#A1A1AA]">
                                     {truncateMiddle(sub.contributorWallet, 6, 4)}
                                   </span>
+                                  {sub.selfAgentId && (
+                                    <Badge tone="positive">Self #{sub.selfAgentId}</Badge>
+                                  )}
                                   <span className="text-[#A1A1AA]">·</span>
                                   <span className="font-mono text-[11px] text-[#71717A]">
                                     {new Date(sub.createdAt).toLocaleString()}

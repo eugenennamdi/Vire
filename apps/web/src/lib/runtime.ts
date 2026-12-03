@@ -567,6 +567,21 @@ export function createDrizzlePersistenceAdapter(): OrchestratorPersistenceAdapte
       return rows.length > 0;
     },
 
+    async getSelfHumanPayoutCount(campaignIdBytes32: Hex, selfHumanNullifierHash: Hex): Promise<number> {
+      await ensureDatabaseReady();
+      const db = getDb();
+      const rows = await db
+        .select({ id: schema.settlements.id })
+        .from(schema.settlements)
+        .where(
+          and(
+            eq(schema.settlements.campaignId, campaignIdBytes32),
+            eq(schema.settlements.selfHumanNullifier, selfHumanNullifierHash.toLowerCase())
+          )
+        );
+      return rows.length;
+    },
+
     async hasReceivedWelcomeGasDrip(wallet: Address): Promise<boolean> {
       await ensureDatabaseReady();
       const db = getDb();
@@ -602,6 +617,8 @@ export function createDrizzlePersistenceAdapter(): OrchestratorPersistenceAdapte
           ...(patch.aiConfidence !== undefined ? { aiConfidence: patch.aiConfidence } : {}),
           ...(patch.aiReason !== undefined ? { aiReason: patch.aiReason } : {}),
           ...(patch.aiEvidenceSummary !== undefined ? { aiEvidenceSummary: patch.aiEvidenceSummary } : {}),
+          ...(patch.selfAgentId !== undefined ? { selfAgentId: patch.selfAgentId } : {}),
+          ...(patch.selfHumanNullifier !== undefined ? { selfHumanNullifier: patch.selfHumanNullifier } : {}),
           updatedAt: Date.now(),
         })
         .where(eq(schema.submissions.id, submissionId));
@@ -671,6 +688,8 @@ export function createDrizzlePersistenceAdapter(): OrchestratorPersistenceAdapte
         identityHandle: record.identityHandle?.trim().replace(/^@/, "").toLowerCase() ?? null,
         authorId: record.authorId ?? null,
         contentHash: record.contentHash ?? null,
+        selfAgentId: record.selfAgentId ?? null,
+        selfHumanNullifier: record.selfHumanNullifier?.toLowerCase() ?? null,
         corridor: record.corridor,
         localTokenAddress: record.localTokenAddress,
         localAmountAtomic: record.localAmountAtomic,

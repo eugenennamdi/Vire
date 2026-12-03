@@ -54,6 +54,16 @@ export interface PolicyGateInput {
   /** Rule 7: paid `buy` AI verification verdict */
   verificationVerdict: VerificationVerdict;
   minPassScore: number;
+
+  /** Rule 8 & 9: optional Self Agent ID Proof-of-Human Sybil gate (only evaluated when requireSelfHuman=true) */
+  requireSelfHuman?: boolean;
+  selfMinAge?: number;
+  selfHumanVerified?: boolean;
+  selfProofFresh?: boolean;
+  selfProviderMatches?: boolean;
+  selfAgentId?: string | null;
+  selfOlderThan?: number | null;
+  selfHumanPayoutCountInCampaign?: number;
 }
 
 export function applySlippageBuffer(usdtAtomic: bigint, bufferBps: bigint = DEFAULT_SLIPPAGE_BUFFER_BPS): bigint {
@@ -218,6 +228,47 @@ export function evaluatePolicyGate(input: PolicyGateInput): PolicyGateDecision {
       ? `AI verification passed (${input.verificationVerdict.score}/100 >= ${input.minPassScore}).`
       : `AI verification rejected (verdict=${input.verificationVerdict.verdict}, score=${input.verificationVerdict.score}/100 < ${input.minPassScore}): ${input.verificationVerdict.reason}`,
   });
+
+  // Rule 8 & 9 (opt-in per campaign): Self Agent ID Proof-of-Human & cross-wallet unique human cap
+  if (input.requireSelfHuman) {
+    const minAge = input.selfMinAge ?? 0;
+    const ageMet = minAge <= 0 || (typeof input.selfOlderThan === "number" && input.selfOlderThan >= minAge);
+    const freshMet = input.selfProofFresh ?? Boolean(input.selfHumanVerified);
+    const providerMet = input.selfProviderMatches ?? Boolean(input.selfHumanVerified);
+    const selfPassed = Boolean(input.selfHumanVerified && freshMet && providerMet && ageMet);
+
+    let selfDetail: string;
+    if (!input.selfHumanVerified && !input.selfAgentId) {
+      selfDetail = "Campaign requires a Self Agent ID verified human proof on Celo Mainnet.";
+    } else if (!freshMet) {
+      selfDetail = `Self Agent #${input.selfAgentId ?? "unknown"} human proof has expired and must be refreshed.`;
+    } else if (!providerMet) {
+      selfDetail = `Self Agent #${input.selfAgentId ?? "unknown"} proof provider does not match Self Protocol.`;
+    } else if (!ageMet) {
+      selfDetail = `Self Agent #${input.selfAgentId ?? "unknown"} does not satisfy campaign minimum age (${minAge}+).`;
+    } else if (!input.selfHumanVerified) {
+      selfDetail = "Wallet does not hold an active Self Protocol human proof on Celo Mainnet.";
+    } else {
+      const ageLabel = minAge > 0 ? ` · ${minAge}+` : "";
+      selfDetail = `Verified fresh Self human proof (Agent #${input.selfAgentId ?? "verified"}${ageLabel}).`;
+    }
+
+    checks.push({
+      rule: "SELF_HUMAN_VERIFICATION",
+      passed: selfPassed,
+      detail: selfDetail,
+    });
+
+    const humanCount = input.selfHumanPayoutCountInCampaign ?? 0;
+    const uniqueHumanPassed = humanCount < input.maxPayoutsPerRecipient;
+    checks.push({
+      rule: "UNIQUE_SELF_HUMAN",
+      passed: uniqueHumanPassed,
+      detail: uniqueHumanPassed
+        ? `Unique Self-verified human eligible (${humanCount}/${input.maxPayoutsPerRecipient} claimed across wallets).`
+        : `This Self-verified human has already reached the campaign payout limit (${humanCount}/${input.maxPayoutsPerRecipient}) across wallets or agents.`,
+    });
+  }
 
   const firstFailure = checks.find((c) => !c.passed);
   const failedRule: PolicyRuleCode | null = firstFailure?.rule ?? null;

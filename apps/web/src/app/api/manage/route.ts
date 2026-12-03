@@ -144,6 +144,7 @@ export async function GET(req: NextRequest) {
             status: s.status,
             reviewNote: s.reviewNote,
             aiReason: s.aiReason,
+            selfAgentId: s.selfAgentId ?? null,
             createdAt: s.createdAt,
             updatedAt: s.updatedAt,
             settlement: st
@@ -187,6 +188,8 @@ export async function GET(req: NextRequest) {
         fiatCode: CORRIDORS[corridor].fiatCode,
         visibility: row.visibility,
         verificationMode: row.verificationMode,
+        requireSelfHuman: Boolean(row.requireSelfHuman),
+        selfMinAge: row.selfMinAge ?? 0,
         requiresInviteCode: Boolean(row.inviteCodeHash),
         endsAt: row.endsAt,
         isExpired: row.isExpired,

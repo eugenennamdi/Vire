@@ -8,6 +8,7 @@ import {
   Globe,
   LinkSimple,
   LockSimple,
+  ShieldCheck,
   Sparkle,
   Ticket,
   UserCheck,
@@ -96,6 +97,8 @@ interface PendingDraft {
   inviteCode?: string;
   endsAt: number | null;
   maxPayoutsPerRecipient: number;
+  requireSelfHuman: boolean;
+  selfMinAge: 0 | 18 | 21;
   creatorWallet: string;
 }
 
@@ -203,6 +206,8 @@ export default function CreateCampaignPage() {
   const [inviteCode, setInviteCode] = useState("");
   const [hasDeadline, setHasDeadline] = useState(false);
   const [deadlineLocal, setDeadlineLocal] = useState("");
+  const [requireSelfHuman, setRequireSelfHuman] = useState(false);
+  const [selfMinAge, setSelfMinAge] = useState<0 | 18 | 21>(0);
 
   // Execution state
   const [stepStatus, setStepStatus] = useState<
@@ -440,6 +445,8 @@ export default function CreateCampaignPage() {
         inviteCode: draft.inviteCode,
         endsAt: draft.endsAt,
         maxPayoutsPerRecipient: draft.maxPayoutsPerRecipient,
+        requireSelfHuman: draft.requireSelfHuman,
+        selfMinAge: draft.requireSelfHuman ? draft.selfMinAge : 0,
       }),
     });
     const json = (await res.json()) as {
@@ -704,6 +711,8 @@ export default function CreateCampaignPage() {
         inviteCode: visibility === "unlisted" && inviteCode.trim() ? inviteCode.trim() : undefined,
         endsAt: endsAtMs,
         maxPayoutsPerRecipient,
+        requireSelfHuman,
+        selfMinAge: requireSelfHuman ? selfMinAge : 0,
         creatorWallet: connectedWallet.toLowerCase(),
       };
 
@@ -1088,6 +1097,71 @@ export default function CreateCampaignPage() {
                   </p>
                 </div>
               )}
+
+              {/* Optional Self Agent ID Proof-of-Human Sybil Gate */}
+              <div className="rounded-xl border border-black/[0.08] bg-[#FAFAFB] p-4 space-y-3">
+                <label className="flex cursor-pointer items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldCheck
+                      weight={requireSelfHuman ? "fill" : "regular"}
+                      className={cn(
+                        "mt-0.5 h-4 w-4 shrink-0",
+                        requireSelfHuman ? "text-[#0A0A0C]" : "text-[#71717A]"
+                      )}
+                    />
+                    <div className="space-y-0.5">
+                      <span className="block text-[13px] font-medium text-[#0A0A0C]">
+                        Require Self Proof-of-Human (optional)
+                      </span>
+                      <span className="block text-[12px] leading-relaxed text-[#52525B]">
+                        Verify claimers on-chain via Celo&apos;s SelfAgentRegistry (fresh human proof,
+                        enforces 1 payout per unique human across wallets &amp; agents, zero PII).
+                      </span>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={requireSelfHuman}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setRequireSelfHuman(next);
+                      if (!next) setSelfMinAge(0);
+                    }}
+                    className="mt-1 h-4 w-4 shrink-0 rounded border-black/20 accent-[#0A0A0C]"
+                  />
+                </label>
+
+                {requireSelfHuman && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3">
+                    <span className="text-[12px] font-medium text-[#3F3F46]">
+                      ZK minimum age check
+                    </span>
+                    <div className="inline-flex items-center gap-1.5">
+                      {(
+                        [
+                          { val: 0 as const, label: "Any verified human" },
+                          { val: 18 as const, label: "18+" },
+                          { val: 21 as const, label: "21+" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => setSelfMinAge(opt.val)}
+                          className={cn(
+                            "h-8 rounded-full px-3 font-mono text-[11.5px] font-medium transition-all",
+                            selfMinAge === opt.val
+                              ? "bg-[#0A0A0C] text-white"
+                              : "bg-white text-[#52525B] ring-1 ring-black/[0.08] hover:text-[#0A0A0C]"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </Card>
 
@@ -1352,6 +1426,11 @@ export default function CreateCampaignPage() {
                       : verificationMode === "auto"
                         ? `Auto (${autoPlatform.toUpperCase()})`
                         : "Manual review"}
+                    {requireSelfHuman
+                      ? selfMinAge > 0
+                        ? ` · Self (${selfMinAge}+)`
+                        : " · Self Human"
+                      : ""}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3 py-2.5">

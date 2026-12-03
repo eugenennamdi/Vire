@@ -155,6 +155,73 @@ describe("Deterministic 7-Rule Policy Gate", () => {
       }).failedRule
     ).toBe("VERIFICATION_SCORE_THRESHOLD");
   });
+
+  it("enforces Self Proof-of-Human & cross-wallet unique human rules ONLY when requireSelfHuman is enabled", () => {
+    // 1. Fresh verified unique human passes all 9 checks
+    const passed = evaluatePolicyGate({
+      ...basePolicyInput(),
+      maxPayoutsPerRecipient: 1,
+      requireSelfHuman: true,
+      selfMinAge: 18,
+      selfHumanVerified: true,
+      selfProofFresh: true,
+      selfProviderMatches: true,
+      selfAgentId: "239",
+      selfOlderThan: 18,
+      selfHumanPayoutCountInCampaign: 0,
+    });
+    expect(passed.passed).toBe(true);
+    expect(passed.checks).toHaveLength(9);
+
+    // 2. Unverified wallet blocked by SELF_HUMAN_VERIFICATION
+    expect(
+      evaluatePolicyGate({
+        ...basePolicyInput(),
+        requireSelfHuman: true,
+        selfHumanVerified: false,
+      }).failedRule
+    ).toBe("SELF_HUMAN_VERIFICATION");
+
+    // 3. Expired proof blocked by SELF_HUMAN_VERIFICATION
+    expect(
+      evaluatePolicyGate({
+        ...basePolicyInput(),
+        requireSelfHuman: true,
+        selfHumanVerified: true,
+        selfProofFresh: false,
+        selfAgentId: "239",
+      }).failedRule
+    ).toBe("SELF_HUMAN_VERIFICATION");
+
+    // 4. Age 21+ required when proof is 18+ blocked by SELF_HUMAN_VERIFICATION
+    expect(
+      evaluatePolicyGate({
+        ...basePolicyInput(),
+        requireSelfHuman: true,
+        selfMinAge: 21,
+        selfHumanVerified: true,
+        selfProofFresh: true,
+        selfProviderMatches: true,
+        selfAgentId: "239",
+        selfOlderThan: 18,
+      }).failedRule
+    ).toBe("SELF_HUMAN_VERIFICATION");
+
+    // 5. Second wallet of the SAME verified human (0 wallet payouts, 1 human nullifier payout) blocked by UNIQUE_SELF_HUMAN
+    expect(
+      evaluatePolicyGate({
+        ...basePolicyInput(),
+        maxPayoutsPerRecipient: 1,
+        contributorPayoutCountInCampaign: 0,
+        requireSelfHuman: true,
+        selfHumanVerified: true,
+        selfProofFresh: true,
+        selfProviderMatches: true,
+        selfAgentId: "512",
+        selfHumanPayoutCountInCampaign: 1,
+      }).failedRule
+    ).toBe("UNIQUE_SELF_HUMAN");
+  });
 });
 
 describe("SSRF & prompt-injection fail-closed guards", () => {
