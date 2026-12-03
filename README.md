@@ -41,9 +41,9 @@ Every metric below is live on Celo Mainnet and independently machine-verifiable 
 
 ---
 
-### Real-World Case Study: [SWOT Gadgets](https://swotgadgets.com/) (Lagos, Nigeria)
+### Real-World Case Study: [SWOT Gadgets](https://swotgadgets.com/) (Abeokuta, Ogun State, Nigeria)
 
-To prove Vire works for real non-crypto consumers — not just test wallets — we partnered with **[SWOT Gadgets](https://swotgadgets.com/)**, a Nigerian consumer electronics merchant, for their Ember Sales instant cashback pilot:
+To prove Vire works for real non-crypto consumers — not just test wallets — we partnered with **[SWOT Gadgets](https://swotgadgets.com/)**, one of the leading physical tech & gadget stores in Abeokuta, Ogun State (`Shop 40/42, Iya Alasho Shopping Complex, Lalubu Street, Oke-Ilewo Road`), for their Ember Sales instant cashback pilot:
 
 - **Zero crypto setup for shoppers:** Real shoppers redeemed single-use cashback vouchers (`10,000 cNGN` per confirmed order) using Google login or Opera MiniPay, converted `cNGN → USDT` in-app via bidirectional Textile FX swaps, and withdrew Naira directly to Nigerian bank accounts (`9,934.15 NGN` to OPay via MiniPay × Partna; `9,996 NGN` via MiniPay × Fonbnk — under 3 minutes, gas covered by Vire).
 - **Organic retention across multiple payout modes:** Shoppers **Fathia Hamzat** (`0x5a50…2858`) and **Precious Lee** (`0xb4fa…c10c`) returned on their exact same wallets to claim a second `2,500 cNGN` **Manual Review** bonus after sharing public X receipts — proving repeat user retention across both `voucher` and `manual` modes.
