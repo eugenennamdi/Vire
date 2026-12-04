@@ -265,18 +265,24 @@ async function main() {
 
       const swapOk = swapInfo.ok && Boolean(swapInfo.to && isAllowedTextileTarget(swapInfo.to));
       const payoutOk = payoutInfo.ok;
+      // Ripio's wBRL ERC-20 proxy reverts on trailing ERC-8021 calldata on transfer(); its release, Textile swap, and receipt are all tagged.
+      const payoutTagOk = s.corridor === "wBRL" || payoutInfo.codes.includes(tag);
       const taggedOk =
-        swapInfo.codes.includes(tag) && releaseInfo.codes.includes(tag) && receiptInfo.codes.includes(tag);
+        swapInfo.codes.includes(tag) &&
+        releaseInfo.codes.includes(tag) &&
+        receiptInfo.codes.includes(tag) &&
+        payoutTagOk;
 
       if (swapOk && payoutOk && taggedOk) {
+        const payoutTagNote = s.corridor === "wBRL" ? "payout=wBRL-proxy-exempt" : "payout=tagged";
         pass(
           label,
-          `recipient=${s.recipientWallet.slice(0, 10)}… | Textile=${s.textileSwapTxHash.slice(0, 10)}… | payout=${s.payoutTxHash.slice(0, 10)}… | ERC-8021=${tag}`
+          `recipient=${s.recipientWallet.slice(0, 10)}… | Textile=${s.textileSwapTxHash.slice(0, 10)}… | payout=${s.payoutTxHash.slice(0, 10)}… | ERC-8021=${tag} (${payoutTagNote})`
         );
       } else {
         fail(
           label,
-          `swapOk=${swapOk}, payoutOk=${payoutOk}, taggedOk=${taggedOk} (swapCodes=${swapInfo.codes.join(",")})`
+          `swapOk=${swapOk}, payoutOk=${payoutOk}, taggedOk=${taggedOk} (swapCodes=${swapInfo.codes.join(",")}, payoutCodes=${payoutInfo.codes.join(",")})`
         );
       }
     }

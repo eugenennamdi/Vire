@@ -27,9 +27,9 @@
 | **Agent Wallet (`settlementAgent` EOA)** | `0x8ba43426D57E55C51c4fe7C4F8a68Df3bf008089` ([Celoscan](https://celoscan.io/address/0x8ba43426D57E55C51c4fe7C4F8a68Df3bf008089)) |
 | **Vault Contract (`VireVault v2`, Verified)** | `0x8969060F1605A6C351210323169Efb226667b26f` ([Celoscan](https://celoscan.io/address/0x8969060F1605A6C351210323169Efb226667b26f) · [Deploy Tx](https://celoscan.io/tx/0x4e6e4837f1210a76db42c553f050b882c232a8adb692f475b04bdc4343507050)) |
 | **x402 `PayTo` Treasury Address** | `0xA7A58893e8e57ac028B497A7ecAf59e0c089D216` ([Celoscan](https://celoscan.io/address/0xA7A58893e8e57ac028B497A7ecAf59e0c089D216)) |
-| **ERC-8004 Agent ID** | **`10116`** ([Registration Tx](https://celoscan.io/tx/0x27bbf093c2ce4348e2322088b73ecc9fcd8bcae69ddfeecb3f7c7ccfbc7da704) · [Agent Card](https://usevire.xyz/api/agent-card.json) · `3` onchain ratings, `96/100` avg) |
+| **ERC-8004 Agent ID** | **`10116`** ([Registration Tx](https://celoscan.io/tx/0x27bbf093c2ce4348e2322088b73ecc9fcd8bcae69ddfeecb3f7c7ccfbc7da704) · [Agent Card](https://usevire.xyz/api/agent-card.json) · `4` onchain ratings, `97/100` avg) |
 | **Self Agent ID (Mainnet `agentId`)** | **`239`** ([Self Info API](https://agent-api.self.xyz/api/agent/info/42220/239) · [Live Freshness API](https://usevire.xyz/api/self/status) · `isProofFresh=true`, `18+`, expires Nov 2027) |
-| **ERC-8021 Attribution Tag** | **`celo_55a64f75ba4a`** (verified on `17 / 17` settlements & `50 / 50` latest agent txs via `pnpm verify:mainnet`) |
+| **ERC-8021 Attribution Tag** | **`celo_55a64f75ba4a`** (verified via `pnpm verify:mainnet` on `17 / 17` vault releases, `17 / 17` Textile swaps via Partner `TEXTILE_API_KEY` + `includeAttribution`, `17 / 17` receipts, and `16 / 17` payout transfers — `wBRL` omits trailing calldata on `transfer()` by design because Ripio's `wBRL` proxy rejects extra bytes) |
 
 ---
 
@@ -47,12 +47,12 @@
 
 ## Stablecoin Corridors (Textile FX) Track Proof
 
-- **`5 / 5` (100%) of all active non-USD local corridors on Textile FX v2 cleared live on Celo Mainnet (`17` settlements, `$79.46 USDT`):**
-  - **`cNGN` (Live Retail — `107,500 cNGN`, `13` txs):** Latest 10th SWOT payout swap [`0x8e30d36e…`](https://celoscan.io/tx/0x8e30d36ee7ea18b951789245ebd5e190d875a8a208dfbf23c4c2e8964292ada3) → payout [`0x777a1b8d…`](https://celoscan.io/tx/0x777a1b8d15a70a9698e2a89d03e33736393efe7fcd5091e45e6238aa6a979e45)
+- **`4 / 4` corridors in Textile's published Celo address book (`cNGN`, `IDRX`, `wARS`, `wBRL`) + live `wCOP` (`5` local corridors total, all cleared inside `Nov 24 – Dec 4, 2026`; `17` settlements, `$79.46 USDT`):**
+  - **`cNGN` (Live Retail — `107,500 cNGN`, `13` txs across `11` independent external wallets, `2` independent repeat shoppers):** Latest 10th SWOT payout swap [`0x8e30d36e…`](https://celoscan.io/tx/0x8e30d36ee7ea18b951789245ebd5e190d875a8a208dfbf23c4c2e8964292ada3) → payout [`0x777a1b8d…`](https://celoscan.io/tx/0x777a1b8d15a70a9698e2a89d03e33736393efe7fcd5091e45e6238aa6a979e45)
   - **`IDRX` (Corridor Proof — `22,000 IDRX`, 2 decimals exact):** Swap [`0xfbd0c284…`](https://celoscan.io/tx/0xfbd0c2846b1e45d2cc0bd0e67955b3b3fb909b96aae64d5f61a986426081b9f1) → payout [`0x499a4846…`](https://celoscan.io/tx/0x499a4846a0f78560af495f6befdae56549ad6415ba4851094ba2f05d04eb93b8)
   - **`wARS` (Corridor Proof — `2,200 wARS`):** Swap [`0x5fb763c1…`](https://celoscan.io/tx/0x5fb763c131e56a771bfa30862353ebad30277e5c2f591f5ed16c29b26b4e677f) → payout [`0x42636684…`](https://celoscan.io/tx/0x4263668439b6d7f901b730bf2456d5cf9af3a1064ed9fb6a9d3f78f0b54826d6)
-  - **`wBRL` (Corridor Proof — `7 wBRL`):** Swap [`0xfd3da53a…`](https://celoscan.io/tx/0xfd3da53aa50966def342b71369a4eddcd28b74eb7774d4a4d40305d2899f5bf8) → payout [`0x7da1ccbb…`](https://celoscan.io/tx/0x7da1ccbb8e243a15e19d637296fc53fa3e862eb08b6f895109b29ac6d1e36548)
-  - **`wCOP` (Corridor Proof — `4,500 wCOP`):** Swap [`0xa82dc51e…`](https://celoscan.io/tx/0xa82dc51ed7ecb8fb1d145b3490df22180f9c2cb54a901fbca5de5af7d34fac17) → payout [`0xa0334897…`](https://celoscan.io/tx/0xa0334897aad65403e274500b2d8ab2ba57ee32abf8ae692a6e1cbea998fbb071)
+  - **`wBRL` (Corridor Proof — `7 wBRL`; `transfer()` untagged by design due to Ripio `wBRL` proxy; swap/release/receipt all ERC-8021 tagged):** Swap [`0xfd3da53a…`](https://celoscan.io/tx/0xfd3da53aa50966def342b71369a4eddcd28b74eb7774d4a4d40305d2899f5bf8) → payout [`0x7da1ccbb…`](https://celoscan.io/tx/0x7da1ccbb8e243a15e19d637296fc53fa3e862eb08b6f895109b29ac6d1e36548)
+  - **`wCOP` (Corridor Proof — `4,500 wCOP`; live on Textile's v2 `LimitOrderReactor` `0xa9AA…35b3` during Colombia interbank hours, Celo Block `84052086`, even though unlisted in Textile's static docs table):** Swap [`0xa82dc51e…`](https://celoscan.io/tx/0xa82dc51ed7ecb8fb1d145b3490df22180f9c2cb54a901fbca5de5af7d34fac17) → payout [`0xa0334897…`](https://celoscan.io/tx/0xa0334897aad65403e274500b2d8ab2ba57ee32abf8ae692a6e1cbea998fbb071)
 - **Live Atomic Vault Rollback:** [`0x371cd707…`](https://celoscan.io/tx/0x371cd707c45a0f49d7adebfda18ceb30ea8d55a1ec9a4f39a61a084fd3e3c065) (`VireVault.refundUnusedUsdt()` returned 100% of released `USDT` on expired quote for clean 1-click retry).
 
 ---
