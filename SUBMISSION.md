@@ -36,6 +36,7 @@
 ## Named User & Real Job Done
 
 - **Named Business:** **[SWOT Gadgets](https://swotgadgets.com/)** — physical tech & gadget retail store in Abeokuta, Ogun State, Nigeria (`Shop 40/42, Iya Alasho Shopping Complex, Lalubu Street, Oke-Ilewo Road`).
+- **Public Verification Contact:** Website [`https://swotgadgets.com`](https://swotgadgets.com/) · X [`@swotgadgets`](https://x.com/swotgadgets)
 - **Job Done End-to-End:** Ran SWOT Gadgets' live **Ember Sales Instant Cashback** campaign ([`/c/swot-gadgets-ember-sales-instant-cashback-0b596`](https://usevire.xyz/c/swot-gadgets-ember-sales-instant-cashback-0b596)) from a non-custodial `VireVault v2` USDT pool — automatically verifying single-use HMAC vouchers, converting exact-output `USDT → cNGN` on Textile FX v2, covering first-claim `0.25 CELO` gas, and letting shoppers withdraw Naira directly to Nigerian bank accounts via in-app `cNGN → USDT` Textile swap + Opera MiniPay.
 - **Verified Outcomes:**
   - **`10 / 10` vouchers claimed (`100,000 cNGN` instant shopper cashback)** + **`2 / 2` repeat Verified Shopper Review Bonuses (`5,000 cNGN`)** to returning external wallets `0x5a50…2858` (Fathia Hamzat) and `0xb4fa…c10c` (Precious Lee).
