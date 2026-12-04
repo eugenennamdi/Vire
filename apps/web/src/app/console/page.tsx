@@ -18,8 +18,8 @@ import {
 import { registerExactEvmScheme } from "@x402/evm/exact/client";
 import { useState } from "react";
 import { toast } from "sonner";
-import { keccak256, stringToHex, type Address } from "viem";
-import { useAccount, useChainId, useSignMessage, useSignTypedData, useSwitchChain, useWriteContract } from "wagmi";
+import { erc20Abi, keccak256, stringToHex, type Address } from "viem";
+import { useAccount, useChainId, usePublicClient, useSignMessage, useSignTypedData, useSwitchChain, useWriteContract } from "wagmi";
 import { celo } from "wagmi/chains";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +55,7 @@ interface VaultApiResponse {
 export default function ConsolePage() {
   const { address: connectedWallet } = useAccount();
   const chainId = useChainId();
+  const celoPublicClient = usePublicClient({ chainId: celo.id });
   const { switchChainAsync } = useSwitchChain();
   const { signMessageAsync } = useSignMessage();
   const { signTypedDataAsync } = useSignTypedData();
@@ -233,10 +234,48 @@ export default function ConsolePage() {
       const paymentRequired = decodePaymentRequiredHeader(reqHeader);
       setX402DecodedHeader(JSON.stringify(paymentRequired, null, 2));
 
-      // Step 2: Sign gasless EIP-3009 authorization via connected wallet
-      const preferredAsset = (
+      // Step 2: Pick a funded EIP-3009 asset (USDT -> USDC fallback) and sign gasless authorization
+      let preferredAsset = (
         x402AssetMode === "cngn" ? CELO_TOKENS.cNGN.address : CELO_TOKENS.USDT.address
       ).toLowerCase();
+      if (x402AssetMode === "default" && celoPublicClient) {
+        try {
+          const usdtReq = paymentRequired.accepts.find(
+            (r) => r.asset.toLowerCase() === CELO_TOKENS.USDT.address.toLowerCase()
+          );
+          const usdcReq = paymentRequired.accepts.find(
+            (r) => r.asset.toLowerCase() === CELO_TOKENS.USDC.address.toLowerCase()
+          );
+          const [usdtBal, usdcBal] = await Promise.all([
+            celoPublicClient.readContract({
+              address: CELO_TOKENS.USDT.address,
+              abi: erc20Abi,
+              functionName: "balanceOf",
+              args: [connectedWallet],
+            }),
+            celoPublicClient.readContract({
+              address: CELO_TOKENS.USDC.address,
+              abi: erc20Abi,
+              functionName: "balanceOf",
+              args: [connectedWallet],
+            }),
+          ]);
+          const needUsdt = BigInt(usdtReq?.amount ?? "50000");
+          const needUsdc = BigInt(usdcReq?.amount ?? "50000");
+          if (usdtBal < needUsdt && usdcBal >= needUsdc) {
+            preferredAsset = CELO_TOKENS.USDC.address.toLowerCase();
+          } else if (usdtBal < needUsdt && usdcBal < needUsdc) {
+            throw new Error(
+              "Connected wallet has less than $0.05 USDT or USDC on Celo Mainnet (0 CELO gas needed)."
+            );
+          }
+        } catch (balErr) {
+          if (balErr instanceof Error && balErr.message.includes("less than $0.05")) {
+            throw balErr;
+          }
+          // Non-fatal RPC read failure: continue with default USDT
+        }
+      }
       const client = new x402Client();
       client.setSpendControls({ maxAmountPerPayment: "$0.25" });
       registerExactEvmScheme(client, {
@@ -283,17 +322,37 @@ export default function ConsolePage() {
         }
       }
 
+      const failReqHeader = !paidRes.ok
+        ? paidRes.headers.get("payment-required") ?? paidRes.headers.get("x-payment-required")
+        : null;
+      let failReason: string | null = null;
+      if (failReqHeader) {
+        try {
+          const decodedFail = decodePaymentRequiredHeader(failReqHeader) as { error?: string };
+          setX402DecodedHeader(JSON.stringify(decodedFail, null, 2));
+          if (typeof decodedFail.error === "string" && decodedFail.error.trim()) {
+            failReason = decodedFail.error.trim();
+          }
+        } catch {
+          // ignore decode error
+        }
+      }
+
       const bodyText = await paidRes.text();
-      try {
-        setX402Body(JSON.stringify(JSON.parse(bodyText), null, 2));
-      } catch {
-        setX402Body(bodyText || "{}");
+      if (!paidRes.ok && failReason && (!bodyText || bodyText.trim() === "{}")) {
+        setX402Body(JSON.stringify({ status: paidRes.status, error: failReason }, null, 2));
+      } else {
+        try {
+          setX402Body(JSON.stringify(JSON.parse(bodyText), null, 2));
+        } catch {
+          setX402Body(bodyText || "{}");
+        }
       }
 
       if (paidRes.ok) {
         toast.success("x402 payment settled on Celo & logged on /ledger!");
       } else {
-        toast.error(`x402 payment returned HTTP ${paidRes.status}`);
+        toast.error(failReason ? `x402 rejected: ${failReason}` : `x402 payment returned HTTP ${paidRes.status}`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "x402 payment cancelled or failed";
