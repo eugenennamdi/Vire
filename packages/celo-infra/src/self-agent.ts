@@ -1,3 +1,9 @@
+import {
+  computeSigningMessage as sdkComputeSigningMessage,
+  HEADERS as SDK_SELF_HEADERS,
+  SelfAgent,
+  SelfAgentVerifier,
+} from "@selfxyz/agent-sdk";
 import { CELO_CONTRACTS, CELO_MAINNET_CHAIN_ID } from "@vire/shared";
 import {
   encodePacked,
@@ -15,6 +21,11 @@ import {
   type PublicClient,
   type Transport,
 } from "viem";
+
+export { SelfAgent, SelfAgentVerifier };
+
+/** Default per-human agent Sybil cap enforced on Self-gated x402 API routes. */
+export const DEFAULT_SELF_MAX_AGENTS_PER_HUMAN = 3;
 
 /**
  * Self Agent ID (Celo Mainnet) — wallet-free human-proof registration bound directly
@@ -41,13 +52,13 @@ export const SELF_AGENT_CONFIG = {
   defaultMaxAgeMs: 5 * 60 * 1000,
 } as const;
 
-/** Standard HTTP headers defined by @selfxyz/agent-sdk. */
+/** Standard HTTP headers imported from @selfxyz/agent-sdk. */
 export const SELF_AGENT_HEADERS = {
-  ADDRESS: "x-self-agent-address",
-  SIGNATURE: "x-self-agent-signature",
-  TIMESTAMP: "x-self-agent-timestamp",
-  KEYTYPE: "x-self-agent-keytype",
-  KEY: "x-self-agent-key",
+  ADDRESS: SDK_SELF_HEADERS.ADDRESS,
+  SIGNATURE: SDK_SELF_HEADERS.SIGNATURE,
+  TIMESTAMP: SDK_SELF_HEADERS.TIMESTAMP,
+  KEYTYPE: SDK_SELF_HEADERS.KEYTYPE,
+  KEY: SDK_SELF_HEADERS.KEY,
 } as const;
 
 export const SELF_AGENT_ID_ABI = [
@@ -439,7 +450,7 @@ export function computeSelfBodyHash(body?: string | null): Hex {
 }
 
 /**
- * Compute the exact cross-language signing digest defined by `@selfxyz/agent-sdk`:
+ * Compute the exact cross-language signing digest via `@selfxyz/agent-sdk`:
  * `keccak256(timestamp + METHOD + canonicalUrl + keccak256(body))`.
  */
 export function computeSelfSigningMessage(
@@ -448,9 +459,7 @@ export function computeSelfSigningMessage(
   url: string,
   body?: string | null
 ): Hex {
-  const canonicalUrl = canonicalizeSelfSigningUrl(url);
-  const bodyHash = computeSelfBodyHash(body);
-  return keccak256(stringToHex(timestamp + method.toUpperCase() + canonicalUrl + bodyHash));
+  return sdkComputeSigningMessage(timestamp, method, url, body ?? undefined) as Hex;
 }
 
 /** Unique replay-guard digest bound to both signature and canonical message digest. */
@@ -525,19 +534,60 @@ function readHeaderCaseInsensitive(
   return null;
 }
 
+const sdkVerifierCache = new Map<string, SelfAgentVerifier>();
+
+/** Build or reuse an official `@selfxyz/agent-sdk` `SelfAgentVerifier` for Celo Mainnet. */
+export function getSdkSelfAgentVerifier(params: {
+  rpcUrl: string;
+  maxAgeMs: number;
+  minAge: number;
+  maxAgentsPerHuman: number;
+  requireSelfProvider: boolean;
+}): SelfAgentVerifier {
+  const key = [
+    params.rpcUrl,
+    params.maxAgeMs,
+    params.minAge,
+    params.maxAgentsPerHuman,
+    params.requireSelfProvider ? "1" : "0",
+  ].join("|");
+  const existing = sdkVerifierCache.get(key);
+  if (existing) return existing;
+
+  const builder = SelfAgentVerifier.create()
+    .network("mainnet")
+    .registry(SELF_AGENT_CONFIG.registry)
+    .rpc(params.rpcUrl)
+    .maxAge(params.maxAgeMs)
+    .requireSelfProvider(params.requireSelfProvider)
+    .sybilLimit(params.maxAgentsPerHuman)
+    .includeCredentials()
+    // Distributed Turso replay guard (`claimSelfReplaySignature`) handles serverless replay protection across instances.
+    .replayProtection(false);
+
+  if (params.minAge > 0) {
+    builder.requireAge(params.minAge);
+  }
+
+  const verifier = builder.build();
+  sdkVerifierCache.set(key, verifier);
+  return verifier;
+}
+
 /**
  * Service-side verifier for signed Self Agent ID HTTP requests (`x-self-agent-*`).
- * Recovers the signer strictly from the EIP-191 signature (never trusting the address header),
- * enforces timestamp freshness, optional replay guard, live Celo Mainnet registry registration,
- * proof freshness (`isProofFresh`), Self provider match, optional Sybil limit, and minAge.
+ * Uses `@selfxyz/agent-sdk`'s `SelfAgentVerifier` directly on live Celo Mainnet RPC calls
+ * (supporting both secp256k1 & Ed25519 keys, proof freshness, Self provider match, sybilLimit, and requireAge),
+ * layered with Vire's distributed Turso replay guard (`checkReplay`) and fail-closed age enforcement.
  */
 export async function verifySelfAgentRequest(params: {
   headers: Headers | Record<string, string | null | undefined>;
   method: string;
   url: string;
   rawBody?: string | null;
+  rpcUrl?: string;
   publicClient?: PublicClient<Transport, Chain>;
-  /** Optional identity lookup override (for tests or shared server caching). */
+  /** Optional identity lookup override (for offline unit/route tests). */
   getIdentity?: (agentAddress: Address) => Promise<SelfAgentStatus>;
   /** Optional replay checker returning true if this signature was ALREADY used (must fail closed). */
   checkReplay?: (replayHash: Hex, expiresAtMs: number) => Promise<boolean>;
@@ -551,6 +601,7 @@ export async function verifySelfAgentRequest(params: {
   const timestamp = readHeaderCaseInsensitive(params.headers, SELF_AGENT_HEADERS.TIMESTAMP);
   const declaredAddress = readHeaderCaseInsensitive(params.headers, SELF_AGENT_HEADERS.ADDRESS);
   const keytype = readHeaderCaseInsensitive(params.headers, SELF_AGENT_HEADERS.KEYTYPE)?.toLowerCase();
+  const agentKeyHeader = readHeaderCaseInsensitive(params.headers, SELF_AGENT_HEADERS.KEY);
 
   if (!signature || !timestamp) {
     return {
@@ -562,12 +613,13 @@ export async function verifySelfAgentRequest(params: {
     };
   }
 
-  if (keytype && keytype !== "secp256k1") {
+  const isEd25519 = keytype === "ed25519";
+  if (keytype && keytype !== "secp256k1" && !isEd25519) {
     return {
       ok: false,
       status: 400,
       code: "UNSUPPORTED_KEYTYPE",
-      reason: `Unsupported Self agent keytype "${keytype}". Sign requests with an EVM secp256k1 Self Agent key.`,
+      reason: `Unsupported Self agent keytype "${keytype}". Sign requests with secp256k1 or ed25519.`,
     };
   }
 
@@ -591,6 +643,172 @@ export async function verifySelfAgentRequest(params: {
     };
   }
 
+  const messageHash = computeSelfSigningMessage(timestamp, params.method, params.url, params.rawBody);
+  const replayHash = computeSelfReplayHash(signature, messageHash);
+  const requireSelfProvider = params.requireSelfProvider ?? true;
+  const maxAgentsPerHuman = params.maxAgentsPerHuman ?? 0;
+  const minAge = params.minAge ?? 0;
+
+  // Live Celo Mainnet path: delegate signature recovery, registry reads, freshness, provider, sybilLimit,
+  // and credential checks directly to `@selfxyz/agent-sdk`'s `SelfAgentVerifier`.
+  if (!params.getIdentity && params.rpcUrl) {
+    const sdkVerifier = getSdkSelfAgentVerifier({
+      rpcUrl: params.rpcUrl,
+      maxAgeMs,
+      minAge,
+      maxAgentsPerHuman: maxAgentsPerHuman > 0 ? maxAgentsPerHuman : DEFAULT_SELF_MAX_AGENTS_PER_HUMAN,
+      requireSelfProvider,
+    });
+
+    let sdkResult;
+    try {
+      sdkResult = await sdkVerifier.verify({
+        signature,
+        timestamp,
+        method: params.method,
+        url: params.url,
+        body: params.rawBody ?? undefined,
+        keytype: keytype ?? undefined,
+        agentKey: agentKeyHeader ?? undefined,
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        code: "REGISTRY_UNAVAILABLE",
+        reason: "Unable to verify Self Agent ID against Celo Mainnet registry right now.",
+        replayHash,
+      };
+    }
+
+    const recoveredValidAddr = isAddress(sdkResult.agentAddress) && sdkResult.agentAddress !== zeroAddress
+      ? getAddress(sdkResult.agentAddress)
+      : null;
+
+    if (declaredAddress && recoveredValidAddr) {
+      if (!isAddress(declaredAddress) || getAddress(declaredAddress).toLowerCase() !== recoveredValidAddr.toLowerCase()) {
+        return {
+          ok: false,
+          status: 401,
+          code: "SIGNER_MISMATCH",
+          reason: "x-self-agent-address header does not match cryptographic signer.",
+          replayHash,
+        };
+      }
+    }
+
+    const proofExpiresAt = sdkResult.proofExpiresAt
+      ? Math.floor(sdkResult.proofExpiresAt.getTime() / 1000)
+      : null;
+    const olderThan =
+      sdkResult.credentials && typeof sdkResult.credentials.olderThan === "bigint"
+        ? Number(sdkResult.credentials.olderThan)
+        : null;
+
+    const mappedIdentity: SelfAgentStatus | undefined = recoveredValidAddr
+      ? {
+          agentAddress: recoveredValidAddr,
+          agentKey: sdkResult.agentKey as Hex,
+          nonce: 0n,
+          isVerified: sdkResult.valid,
+          isRegistered: sdkResult.agentId > 0n,
+          hasHumanProof: sdkResult.agentId > 0n,
+          isProofFresh: sdkResult.valid || !(sdkResult.error ?? "").toLowerCase().includes("expired"),
+          proofExpiresAt,
+          proofExpiresAtIso: sdkResult.proofExpiresAt ? sdkResult.proofExpiresAt.toISOString() : null,
+          providerAddress: null,
+          providerMatchesSelf: sdkResult.valid || !(sdkResult.error ?? "").toLowerCase().includes("provider"),
+          humanNullifierHash: computeSelfHumanNullifierHash(sdkResult.nullifier),
+          agentCountForHuman: Number(sdkResult.agentCount),
+          olderThan,
+          reauthUrl:
+            sdkResult.agentId > 0n && (sdkResult.error ?? "").toLowerCase().includes("expired")
+              ? buildSelfReauthUrl(sdkResult.agentId)
+              : null,
+          agentId: sdkResult.agentId,
+        }
+      : undefined;
+
+    if (!sdkResult.valid) {
+      const errMsg = sdkResult.error ?? "Self Agent ID verification failed.";
+      const lower = errMsg.toLowerCase();
+      if (lower.includes("rpc error")) {
+        return { ok: false, status: 503, code: "REGISTRY_UNAVAILABLE", reason: errMsg, replayHash, identity: mappedIdentity };
+      }
+      if (lower.includes("timestamp")) {
+        return { ok: false, status: 401, code: "TIMESTAMP_EXPIRED", reason: errMsg, replayHash };
+      }
+      if (lower.includes("signature") || lower.includes("missing agent key")) {
+        return { ok: false, status: 401, code: "INVALID_SIGNATURE", reason: errMsg, replayHash };
+      }
+      if (lower.includes("expired")) {
+        return {
+          ok: false,
+          status: 403,
+          code: "PROOF_EXPIRED",
+          reason: errMsg,
+          replayHash,
+          reauthUrl: sdkResult.agentId > 0n ? buildSelfReauthUrl(sdkResult.agentId) : null,
+          identity: mappedIdentity,
+        };
+      }
+      if (lower.includes("provider")) {
+        return { ok: false, status: 403, code: "INVALID_PROOF_PROVIDER", reason: errMsg, replayHash, identity: mappedIdentity };
+      }
+      if (lower.includes("max ")) {
+        return { ok: false, status: 403, code: "SYBIL_LIMIT_EXCEEDED", reason: errMsg, replayHash, identity: mappedIdentity };
+      }
+      if (lower.includes("minimum age")) {
+        return { ok: false, status: 403, code: "AGE_REQUIREMENT_NOT_MET", reason: errMsg, replayHash, identity: mappedIdentity };
+      }
+      return { ok: false, status: 403, code: "NOT_VERIFIED_AGENT", reason: errMsg, replayHash, identity: mappedIdentity };
+    }
+
+    // Fail-closed age check (SDK skips minimumAge if credential read returns undefined)
+    if (minAge > 0 && (olderThan === null || olderThan < minAge)) {
+      return {
+        ok: false,
+        status: 403,
+        code: "AGE_REQUIREMENT_NOT_MET",
+        reason: `Self Agent #${sdkResult.agentId.toString()} does not meet the minimum age requirement (${minAge}+).`,
+        replayHash,
+        identity: mappedIdentity,
+      };
+    }
+
+    // Distributed replay check runs AFTER signature + onchain verification to prevent cache poisoning.
+    if (params.checkReplay) {
+      const alreadyUsed = await params.checkReplay(replayHash, ts + maxAgeMs * 2);
+      if (alreadyUsed) {
+        return {
+          ok: false,
+          status: 401,
+          code: "REPLAYED_SIGNATURE",
+          reason: "Self request signature has already been used. Sign a fresh request.",
+          replayHash,
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      code: "VERIFIED",
+      reason: `Verified Self Agent #${sdkResult.agentId.toString()} via @selfxyz/agent-sdk SelfAgentVerifier on Celo Mainnet.`,
+      replayHash,
+      identity: mappedIdentity,
+    };
+  }
+
+  if (isEd25519) {
+    return {
+      ok: false,
+      status: 400,
+      code: "UNSUPPORTED_KEYTYPE",
+      reason: "Ed25519 Self verification requires live RPC via @selfxyz/agent-sdk SelfAgentVerifier.",
+    };
+  }
+
   if (!/^0x[0-9a-fA-F]{130}$/.test(signature)) {
     return {
       ok: false,
@@ -600,7 +818,6 @@ export async function verifySelfAgentRequest(params: {
     };
   }
 
-  const messageHash = computeSelfSigningMessage(timestamp, params.method, params.url, params.rawBody);
   let signerAddress: Address;
   try {
     signerAddress = getAddress(
@@ -629,7 +846,6 @@ export async function verifySelfAgentRequest(params: {
     }
   }
 
-  const replayHash = computeSelfReplayHash(signature, messageHash);
   if (params.checkReplay) {
     const alreadyUsed = await params.checkReplay(replayHash, ts + maxAgeMs * 2);
     if (alreadyUsed) {
@@ -653,7 +869,7 @@ export async function verifySelfAgentRequest(params: {
         agentAddress: signerAddress,
       });
     } else {
-      throw new Error("publicClient or getIdentity is required");
+      throw new Error("publicClient, rpcUrl, or getIdentity is required");
     }
   } catch {
     return {
@@ -688,7 +904,6 @@ export async function verifySelfAgentRequest(params: {
     };
   }
 
-  const requireSelfProvider = params.requireSelfProvider ?? true;
   if (requireSelfProvider && !identity.providerMatchesSelf) {
     return {
       ok: false,
@@ -700,7 +915,6 @@ export async function verifySelfAgentRequest(params: {
     };
   }
 
-  const maxAgentsPerHuman = params.maxAgentsPerHuman ?? 0;
   if (maxAgentsPerHuman > 0 && identity.agentCountForHuman > maxAgentsPerHuman) {
     return {
       ok: false,
@@ -712,7 +926,6 @@ export async function verifySelfAgentRequest(params: {
     };
   }
 
-  const minAge = params.minAge ?? 0;
   if (minAge > 0 && (identity.olderThan === null || identity.olderThan < minAge)) {
     return {
       ok: false,

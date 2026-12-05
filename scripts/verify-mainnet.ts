@@ -209,11 +209,13 @@ async function main() {
       isProofFresh?: boolean;
       agentId?: string | null;
       olderThan?: number | null;
+      humanTag?: unknown;
     };
-    if (selfApi.verified && selfApi.isProofFresh && selfApi.agentId === DEFAULT_SELF_ID.toString()) {
-      pass("GET /api/self/status", `HTTP 200, verified=true, fresh=true, agentId=#${selfApi.agentId}, olderThan=${selfApi.olderThan ?? 0}+`);
+    const noLinkableTag = !("humanTag" in selfApi);
+    if (selfApi.verified && selfApi.isProofFresh && selfApi.agentId === DEFAULT_SELF_ID.toString() && noLinkableTag) {
+      pass("GET /api/self/status", `HTTP 200, verified=true, fresh=true, agentId=#${selfApi.agentId}, olderThan=${selfApi.olderThan ?? 0}+ (no public humanTag)`);
     } else {
-      fail("GET /api/self/status", `Unexpected Self status payload: ${JSON.stringify(selfApi)}`);
+      fail("GET /api/self/status", `Unexpected Self status payload (noLinkableTag=${noLinkableTag}): ${JSON.stringify(selfApi)}`);
     }
   } else {
     fail("GET /api/self/status", `HTTP ${selfApiRes.status}`);
@@ -230,16 +232,42 @@ async function main() {
     fail("POST /api/x402/verify", `Expected HTTP 402, got HTTP ${x402Res.status}`);
   }
 
-  const x402SelfRes = await fetch(`${appUrl}/api/x402/verify?requireSelf=true`, {
+  const x402HumanRes = await fetch(`${appUrl}/api/x402/verify/human`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ deliverableUrl: "https://github.com/eugenennamdi/Vire" }),
   });
-  if (x402SelfRes.status === 401) {
-    const body = (await x402SelfRes.json().catch(() => ({}))) as { code?: string };
-    pass("POST /api/x402/verify?Self", `HTTP 401 (${body.code ?? "blocked"}) — unverified bots rejected before x402`);
+  if (x402HumanRes.status === 401) {
+    const body = (await x402HumanRes.json().catch(() => ({}))) as {
+      code?: string;
+      minAge?: number;
+      sybilLimit?: number;
+    };
+    pass(
+      "POST /api/x402/verify/human",
+      `HTTP 401 (${body.code ?? "blocked"}, minAge=${body.minAge ?? 0}+, sybilLimit=${body.sybilLimit ?? 0}) — server-enforced before x402`
+    );
   } else {
-    fail("POST /api/x402/verify?Self", `Expected HTTP 401 for unsigned Self-gated call, got HTTP ${x402SelfRes.status}`);
+    fail("POST /api/x402/verify/human", `Expected HTTP 401 for unsigned server-enforced call, got HTTP ${x402HumanRes.status}`);
+  }
+
+  const x402CampaignsRes = await fetch(`${appUrl}/api/x402/campaigns`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Unsigned probe" }),
+  });
+  if (x402CampaignsRes.status === 401) {
+    const body = (await x402CampaignsRes.json().catch(() => ({}))) as {
+      code?: string;
+      minAge?: number;
+      sybilLimit?: number;
+    };
+    pass(
+      "POST /api/x402/campaigns",
+      `HTTP 401 (${body.code ?? "blocked"}, minAge=${body.minAge ?? 0}+, sybilLimit=${body.sybilLimit ?? 0}) — server-enforced before x402`
+    );
+  } else {
+    fail("POST /api/x402/campaigns", `Expected HTTP 401 for unsigned campaign creation, got HTTP ${x402CampaignsRes.status}`);
   }
 
   // 4. Verify live completed settlements from /api/ledger directly against Celo Mainnet RPC

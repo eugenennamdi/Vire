@@ -102,11 +102,8 @@ export default function ConsolePage() {
   }
 
   function buildX402Endpoint(): string {
-    const qs = new URLSearchParams();
-    if (x402AssetMode === "cngn") qs.set("asset", "cngn");
-    if (x402RequireSelf) qs.set("requireSelf", "true");
-    const suffix = qs.toString();
-    return suffix ? `/api/x402/verify?${suffix}` : "/api/x402/verify";
+    const base = x402RequireSelf ? "/api/x402/verify/human" : "/api/x402/verify";
+    return x402AssetMode === "cngn" ? `${base}?asset=cngn` : base;
   }
 
   async function buildSelfHeaders(endpoint: string, body: string): Promise<Record<string, string>> {
@@ -375,7 +372,7 @@ const client = new x402Client();
 client.setSpendControls({ maxAmountPerPayment: "$1" });
 client.register("eip155:*", new ExactEvmScheme(privateKeyToAccount(process.env.AGENT_KEY)));
 
-const url = "${origin}/api/x402/verify?requireSelf=true";
+const url = "${origin}/api/x402/verify/human";
 const body = JSON.stringify({
   deliverableUrl: "https://github.com/eugenennamdi/Vire",
   deliverableType: "qa_bug",
@@ -642,7 +639,7 @@ console.log(await res.json());`;
                       Self Agent ID Gate
                     </span>
                     <Badge tone={x402RequireSelf ? "ink" : "neutral"}>
-                      {x402RequireSelf ? "?requireSelf=true" : "Optional"}
+                      {x402RequireSelf ? "Server-enforced · 18+" : "Optional"}
                     </Badge>
                   </div>
                   <p className="text-[12px] text-[#71717A]">

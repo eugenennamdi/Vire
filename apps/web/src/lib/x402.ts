@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  DEFAULT_SELF_MAX_AGENTS_PER_HUMAN,
   parseX402PaymentResponseHeader,
   SELF_AGENT_HEADERS,
   verifySelfAgentRequest,
@@ -12,7 +13,7 @@ import { withX402 } from "@x402/next";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress, isAddress, type Address } from "viem";
 import { claimSelfReplaySignature, ensureDatabaseReady, getDb, schema } from "@/db";
-import { getAgentAddress, getPublicClient } from "./runtime";
+import { getAgentAddress, getCeloRpcUrl, getPublicClient } from "./runtime";
 import { buildCeloX402RouteConfig, CELO_MAINNET_CAIP2 } from "./x402-config";
 
 export { buildCeloX402RouteConfig, CELO_MAINNET_CAIP2 };
@@ -79,6 +80,10 @@ export async function executeX402ProtectedRoute(params: {
     required?: boolean;
     minAge?: number;
     maxAgentsPerHuman?: number;
+    /** Optional identity lookup override for deterministic route-level integration tests. */
+    getIdentity?: (agentAddress: Address) => Promise<SelfAgentStatus>;
+    /** Optional replay guard override for deterministic route-level integration tests. */
+    checkReplay?: (replayHash: `0x${string}`, expiresAtMs: number) => Promise<boolean>;
   };
   handler: (req: NextRequest, selfIdentity: SelfAgentStatus | null) => Promise<NextResponse>;
   onSettled?: (txHash: string, response: NextResponse, selfIdentity: SelfAgentStatus | null) => Promise<void>;
@@ -118,17 +123,22 @@ export async function executeX402ProtectedRoute(params: {
     const hasPaymentHeader = Boolean(
       params.req.headers.get("payment-signature") || params.req.headers.get("x-payment")
     );
+    const maxAgentsPerHuman = params.selfAuth?.maxAgentsPerHuman ?? DEFAULT_SELF_MAX_AGENTS_PER_HUMAN;
     const verification = await verifySelfAgentRequest({
       headers: params.req.headers,
       method: params.req.method,
       url: params.req.nextUrl.pathname + params.req.nextUrl.search,
       rawBody,
-      publicClient: getPublicClient(),
+      rpcUrl: params.selfAuth?.getIdentity ? undefined : getCeloRpcUrl(),
+      publicClient: params.selfAuth?.getIdentity ? undefined : getPublicClient(),
+      getIdentity: params.selfAuth?.getIdentity,
       minAge,
-      maxAgentsPerHuman: params.selfAuth?.maxAgentsPerHuman ?? 0,
+      maxAgentsPerHuman,
       // Consume distributed replay nonce on paid execution so @x402/fetch 402-challenge -> retry works seamlessly
       // while blocking any replay of a paid request across serverless instances.
-      checkReplay: hasPaymentHeader ? claimSelfReplaySignature : undefined,
+      checkReplay: hasPaymentHeader
+        ? (params.selfAuth?.checkReplay ?? claimSelfReplaySignature)
+        : undefined,
     });
 
     if (!verification.ok || !verification.identity) {
@@ -138,6 +148,7 @@ export async function executeX402ProtectedRoute(params: {
           code: verification.code,
           requireSelf: true,
           minAge,
+          sybilLimit: maxAgentsPerHuman,
           reauthUrl: verification.reauthUrl ?? null,
           docsUrl: "https://docs.self.xyz/docs/agent-id/overview/",
         },

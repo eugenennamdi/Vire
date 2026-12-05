@@ -16,6 +16,7 @@
     "test:contracts": "PATH=\"$HOME/.foundry/bin:$PATH\" forge test --root contracts -vvv",
     "doctor": "tsx scripts/doctor.ts",
     "verify:mainnet": "tsx scripts/verify-mainnet.ts",
+    "verify:self-x402": "tsx scripts/verify-self-x402.ts",
     "register-agent": "tsx scripts/register-agent.ts",
     "register-self-agent": "tsx scripts/register-self-agent.ts",
     "seed": "tsx scripts/seed-campaigns.ts",

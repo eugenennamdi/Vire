@@ -1,3 +1,4 @@
+import { DEFAULT_SELF_MAX_AGENTS_PER_HUMAN } from "@vire/celo-infra";
 import {
   CELO_TOKENS,
   parseTokenAmount,
@@ -23,7 +24,12 @@ export async function POST(req: NextRequest) {
     routePath: "/api/x402/campaigns",
     usdtAtomicAmount: CAMPAIGN_PRICE_USDT_ATOMIC,
     description:
-      "Permissionless campaign creation fee on Vire allowing any external business or developer to launch a verified Celo FX payout mission.",
+      "Self-verified permissionless campaign creation fee on Vire allowing verified human-backed agents (18+, sybil-capped) to launch a Celo FX payout mission.",
+    selfAuth: {
+      required: true,
+      minAge: 18,
+      maxAgentsPerHuman: DEFAULT_SELF_MAX_AGENTS_PER_HUMAN,
+    },
     onSettled: async (txHash) => {
       if (createdCampaignId) {
         const db = getDb();

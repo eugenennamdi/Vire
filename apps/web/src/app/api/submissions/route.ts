@@ -474,9 +474,46 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const result = await withSettlementAgentLock(async () => {
+      const locked = await withSettlementAgentLock(async () => {
+        // Authoritative serialized Self Sybil re-check inside the settlement lock (closes 2-wallet concurrent race)
+        const lockedSelfGate = await evaluateCampaignSelfHumanGate({
+          campaignId: syncedCampaign.id,
+          contributorWallet: wallet,
+          requireSelfHuman: Boolean(syncedCampaign.requireSelfHuman),
+          selfMinAge: syncedCampaign.selfMinAge ?? 0,
+          maxPayoutsPerRecipient: syncedCampaign.maxPayoutsPerRecipient,
+          excludeSubmissionId: submissionId,
+        });
+        if (!lockedSelfGate.passed) {
+          if (lockedSelfGate.httpStatus !== 503) {
+            await db
+              .update(schema.submissions)
+              .set({
+                status: "REJECTED",
+                policyPassed: false,
+                failedPolicyRule: lockedSelfGate.failedRule,
+                policyDetailsJson: JSON.stringify([
+                  { rule: lockedSelfGate.failedRule, passed: false, detail: lockedSelfGate.reason },
+                ]),
+                aiReason: lockedSelfGate.reason,
+                updatedAt: Date.now(),
+              })
+              .where(eq(schema.submissions.id, submissionId));
+          }
+          return {
+            blocked: true as const,
+            httpStatus: lockedSelfGate.httpStatus,
+            body: {
+              submissionId,
+              status: lockedSelfGate.httpStatus === 503 ? "FAILED" : "REJECTED",
+              failedRule: lockedSelfGate.failedRule,
+              error: lockedSelfGate.reason,
+            },
+          };
+        }
+
         const orchestrator = await createLiveOrchestrator();
-        return orchestrator.settleManuallyApprovedSubmission({
+        const result = await orchestrator.settleManuallyApprovedSubmission({
           submissionId,
           campaign: {
             idBytes32: syncedCampaign.id as Hex,
@@ -510,7 +547,15 @@ export async function POST(req: NextRequest) {
           reviewNote,
           ...selfPolicyFields,
         });
+        return { blocked: false as const, result };
       });
+
+      if (locked.blocked) {
+        await releaseVoucherLock();
+        return NextResponse.json(locked.body, { status: locked.httpStatus });
+      }
+
+      const result = locked.result;
 
       if (result.status === "COMPLETED") {
         await db
@@ -807,9 +852,46 @@ export async function POST(req: NextRequest) {
 
   if (hasLiveExecutionKeys) {
     try {
-      const result = await withSettlementAgentLock(async () => {
+      const locked = await withSettlementAgentLock(async () => {
+        // Authoritative serialized Self Sybil re-check inside the settlement lock (closes 2-wallet concurrent race)
+        const lockedSelfGate = await evaluateCampaignSelfHumanGate({
+          campaignId: syncedCampaign.id,
+          contributorWallet: wallet,
+          requireSelfHuman: Boolean(syncedCampaign.requireSelfHuman),
+          selfMinAge: syncedCampaign.selfMinAge ?? 0,
+          maxPayoutsPerRecipient: syncedCampaign.maxPayoutsPerRecipient,
+          excludeSubmissionId: submissionId,
+        });
+        if (!lockedSelfGate.passed) {
+          if (lockedSelfGate.httpStatus !== 503) {
+            await db
+              .update(schema.submissions)
+              .set({
+                status: "REJECTED",
+                policyPassed: false,
+                failedPolicyRule: lockedSelfGate.failedRule,
+                policyDetailsJson: JSON.stringify([
+                  { rule: lockedSelfGate.failedRule, passed: false, detail: lockedSelfGate.reason },
+                ]),
+                aiReason: lockedSelfGate.reason,
+                updatedAt: Date.now(),
+              })
+              .where(eq(schema.submissions.id, submissionId));
+          }
+          return {
+            blocked: true as const,
+            httpStatus: lockedSelfGate.httpStatus,
+            body: {
+              submissionId,
+              status: lockedSelfGate.httpStatus === 503 ? "FAILED" : "REJECTED",
+              failedRule: lockedSelfGate.failedRule,
+              error: lockedSelfGate.reason,
+            },
+          };
+        }
+
         const orchestrator = await createLiveOrchestrator();
-        return orchestrator.processSubmission({
+        const result = await orchestrator.processSubmission({
           submissionId,
           campaign: {
             idBytes32: syncedCampaign.id as Hex,
@@ -845,10 +927,15 @@ export async function POST(req: NextRequest) {
           referralCode: parsed.data.referralCode,
           ...selfPolicyFields,
         });
+        return { blocked: false as const, result };
       });
 
-      return NextResponse.json(result, {
-        status: result.status === "COMPLETED" ? 200 : result.status === "REJECTED" ? 422 : 502,
+      if (locked.blocked) {
+        return NextResponse.json(locked.body, { status: locked.httpStatus });
+      }
+
+      return NextResponse.json(locked.result, {
+        status: locked.result.status === "COMPLETED" ? 200 : locked.result.status === "REJECTED" ? 422 : 502,
       });
     } catch (err) {
       console.error("[submissions] settlement pipeline failed:", err);

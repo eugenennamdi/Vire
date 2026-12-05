@@ -1,4 +1,5 @@
 import { toDataSuffix } from "@celo/attribution-tags";
+import { computeSigningMessage as sdkComputeSigningMessage, SelfAgent } from "@selfxyz/agent-sdk";
 import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -18,6 +19,7 @@ import {
   computeSelfBodyHash,
   computeSelfHumanNullifierHash,
   computeSelfRegistrationChallenge,
+  computeSelfSigningMessage,
   decodeAttributionSuffix,
   parseX402PaymentResponseHeader,
   resolveSafeFeeCurrency,
@@ -586,5 +588,92 @@ describe("packages/celo-infra security & protocol guards", () => {
     });
     expect(sybilRes.ok).toBe(false);
     expect(sybilRes.code).toBe("SYBIL_LIMIT_EXCEEDED");
+  });
+
+  it("achieves exact signing & verification parity with official @selfxyz/agent-sdk SelfAgent", async () => {
+    const testPrivKey = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+    const sdkAgent = new SelfAgent({ privateKey: testPrivKey, network: "mainnet" });
+    const url = "https://usevire.xyz/api/x402/verify/human";
+    const body = JSON.stringify({
+      deliverableUrl: "https://github.com/eugenennamdi/Vire",
+      deliverableType: "qa_bug",
+      criteria: "Valid technical submission",
+      corridor: "cNGN",
+      rewardLocalHuman: "3000",
+    });
+
+    const sdkHeaders = await sdkAgent.signRequest("POST", url, body);
+    const ts = sdkHeaders["x-self-agent-timestamp"]!;
+
+    // Byte-for-byte digest parity with @selfxyz/agent-sdk computeSigningMessage
+    expect(computeSelfSigningMessage(ts, "POST", "/api/x402/verify/human", body)).toBe(
+      sdkComputeSigningMessage(ts, "POST", url, body)
+    );
+
+    const seen = new Set<string>();
+    const verifyRes = await verifySelfAgentRequest({
+      headers: sdkHeaders,
+      method: "POST",
+      url: "/api/x402/verify/human",
+      rawBody: body,
+      minAge: 18,
+      maxAgentsPerHuman: 3,
+      checkReplay: async (hash) => {
+        if (seen.has(hash)) return true;
+        seen.add(hash);
+        return false;
+      },
+      getIdentity: async (addr) => ({
+        agentAddress: addr,
+        agentKey: computeSelfAgentKey(addr),
+        nonce: 1n,
+        isVerified: true,
+        isRegistered: true,
+        hasHumanProof: true,
+        isProofFresh: true,
+        proofExpiresAt: Math.floor(Date.now() / 1000) + 86400 * 365,
+        proofExpiresAtIso: new Date(Date.now() + 86400_000 * 365).toISOString(),
+        providerAddress: "0x1111111111111111111111111111111111111111",
+        providerMatchesSelf: true,
+        humanNullifierHash: computeSelfHumanNullifierHash(0x9876543210n),
+        agentCountForHuman: 1,
+        olderThan: 18,
+        reauthUrl: null,
+        agentId: 239n,
+      }),
+    });
+
+    expect(verifyRes.ok).toBe(true);
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.identity?.agentAddress.toLowerCase()).toBe(sdkAgent.address.toLowerCase());
+
+    // Tampered body against the exact SDK signature MUST fail signature recovery / address check
+    const tampered = await verifySelfAgentRequest({
+      headers: sdkHeaders,
+      method: "POST",
+      url: "/api/x402/verify/human",
+      rawBody: body.replace("3000", "9999"),
+      getIdentity: async () => {
+        throw new Error("should not reach registry on tampered body");
+      },
+    });
+    expect(tampered.ok).toBe(false);
+    expect(tampered.status).toBe(401);
+    expect(tampered.code).toBe("SIGNER_MISMATCH");
+
+    // Replaying the exact SDK headers MUST be rejected
+    const replay = await verifySelfAgentRequest({
+      headers: sdkHeaders,
+      method: "POST",
+      url: "/api/x402/verify/human",
+      rawBody: body,
+      checkReplay: async (hash) => seen.has(hash),
+      getIdentity: async () => {
+        throw new Error("should not reach registry on replayed signature");
+      },
+    });
+    expect(replay.ok).toBe(false);
+    expect(replay.status).toBe(401);
+    expect(replay.code).toBe("REPLAYED_SIGNATURE");
   });
 });

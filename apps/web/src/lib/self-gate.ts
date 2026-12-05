@@ -23,8 +23,6 @@ export interface SelfPublicSummary {
   proofExpiresAtIso: string | null;
   olderThan: number | null;
   agentCountForHuman: number;
-  /** Truncated privacy-preserving app-scoped tag derived from human nullifier (never raw nullifier). */
-  humanTag: string | null;
   reauthUrl: string | null;
 }
 
@@ -43,7 +41,6 @@ export function formatSelfPublicSummary(status: SelfAgentStatus): SelfPublicSumm
     proofExpiresAtIso: status.proofExpiresAtIso,
     olderThan: status.olderThan,
     agentCountForHuman: status.agentCountForHuman,
-    humanTag: status.humanNullifierHash ? status.humanNullifierHash.slice(0, 14) : null,
     reauthUrl: status.reauthUrl,
   };
 }
