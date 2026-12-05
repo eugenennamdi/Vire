@@ -16,7 +16,7 @@
 | **Public X Post** | https://x.com/paywithvire/status/2128874332222890168 |
 | **Project Handle on X** | `@paywithvire` |
 | **Primary Track** | **Track 1 — Stablecoin Corridors \| Textile FX** |
-| **Secondary / Supporting Integration** | **Self Agent ID (`#239`)** — opt-in per-campaign Proof-of-Human Sybil & `18+`/`21+` ZK age gate + Self-verified `x402` API (`?requireSelf=true`) |
+| **Secondary / Supporting Integration** | **Self Agent ID (`#239`, `@selfxyz/agent-sdk` `SelfAgentVerifier`)** — server-enforced Self + `18+` + `sybilLimit=3` on `POST /api/x402/verify/human` & `/api/x402/campaigns` + opt-in campaign Proof-of-Human Sybil gate |
 
 ---
 
@@ -59,11 +59,14 @@
 
 ## Self Agent ID Integration Details
 
-- **Opt-In Campaign Proof-of-Human Sybil Gate (`/create`, `/c/[slug]`, `/manage`):** Enforces live `SelfAgentRegistry` checks (`isVerifiedAgent && hasHumanProof && isProofFresh && getProofProvider === selfProofProvider`), optional ZK minimum age (`18+` / `21+`), and cross-wallet 1-payout-per-human caps via irreversible app-scoped nullifier hash `keccak256("vire:self-human-v1:" + nullifier)` — zero PII stored, backed by DB-level Sybil integration tests in [`apps/web/test/self-gate.test.ts`](./apps/web/test/self-gate.test.ts).
-- **Self-Verified `x402` Oracle (`POST /api/x402/verify?requireSelf=true&minAge=18|21`):** Verifies `@selfxyz/agent-sdk`-compatible EIP-191 request signatures and distributed replay guards (`self_replay_guards`) **before** `x402` settlement, rejecting unsigned/unverified bots with `HTTP 401`/`403` upfront.
-- **Live Mainnet Proof:**
-  - Live Self Agent `#239` freshness: [`GET /api/self/status`](https://usevire.xyz/api/self/status)
-  - Live Self-signed + `x402`-paid (`$0.05 USDT`) tx: [`0xddf485973c525dcb85ea3c348ffe4c6a34b3f9aca95b8b7904910fa3ea8e0697`](https://celoscan.io/tx/0xddf485973c525dcb85ea3c348ffe4c6a34b3f9aca95b8b7904910fa3ea8e0697)
+- **Official `@selfxyz/agent-sdk` (`v0.3.1`) Integration:** Installed in [`packages/celo-infra/package.json`](./packages/celo-infra/package.json). Live requests verify through `@selfxyz/agent-sdk`'s `SelfAgentVerifier` (`packages/celo-infra/src/self-agent.ts`) supporting secp256k1 & Ed25519 signatures, live proof freshness (`isProofFresh`), `selfProofProvider`, `requireAge(18)`, and `sybilLimit(3)`, plus fail-closed age checks and distributed Turso replay guards (`self_replay_guards`). Backed by official `SelfAgent` SDK parity tests ([`packages/celo-infra/test/celo-infra.test.ts`](./packages/celo-infra/test/celo-infra.test.ts)) and HTTP route integration tests ([`apps/web/test/self-x402-route.test.ts`](./apps/web/test/self-x402-route.test.ts)).
+- **Server-Enforced Self `x402` APIs (Zero Query-Param Bypass):**
+  - **`POST /api/x402/verify/human` (`$0.05 USDT`):** Unconditionally enforces Self Agent ID + `18+` + `sybilLimit=3` before `x402` settlement.
+  - **`POST /api/x402/campaigns` (`$0.25 USDT`):** Unconditionally enforces Self Agent ID + `18+` + `sybilLimit=3` before permissionless campaign creation.
+- **Opt-In Campaign Proof-of-Human Sybil Gate (`/create`, `/c/[slug]`, `/manage`):** Enforces live `SelfAgentRegistry` checks, optional ZK minimum age (`18+` / `21+`), and cross-wallet 1-payout-per-human caps via an internally stored app-scoped salted hash `keccak256("vire:self-human-v1:" + nullifier)` (never exposed on public endpoints like `/api/self/status`; no name/DOB/passport PII stored) — re-checked inside `withSettlementAgentLock` right before vault release and covered by DB Sybil tests in [`apps/web/test/self-gate.test.ts`](./apps/web/test/self-gate.test.ts).
+- **Live Mainnet Proof & Reproducible Judge Script (`pnpm verify:self-x402`):**
+  - Live Self Agent `#239` freshness (no public `humanTag`): [`GET /api/self/status`](https://usevire.xyz/api/self/status)
+  - Live server-enforced `POST /api/x402/verify/human` (`$0.05 USDT`) tx via `@selfxyz/agent-sdk`: [`0xee31f9f8e08445106e1198e3614ab3e028544c2a43f5f10bc846e3b9a2bb3ee2`](https://celoscan.io/tx/0xee31f9f8e08445106e1198e3614ab3e028544c2a43f5f10bc846e3b9a2bb3ee2) (Block `84537819`; immediate replay rejected `HTTP 401 REPLAYED_SIGNATURE`) + prior [`0xddf48597…`](https://celoscan.io/tx/0xddf485973c525dcb85ea3c348ffe4c6a34b3f9aca95b8b7904910fa3ea8e0697)
   - Interactive live probe: Toggle **Self Agent ID Gate** ON at [`https://usevire.xyz/console`](https://usevire.xyz/console)
 
 ---
@@ -92,7 +95,8 @@
 ## Independent Verification Commands (Zero Secrets)
 
 ```bash
-pnpm verify:mainnet    # 30/30 live Celo Mainnet RPC & endpoint checks
-pnpm test              # 64/64 Vitest unit, policy, lock & Self DB Sybil tests
+pnpm verify:mainnet    # 31/31 live Celo Mainnet RPC & endpoint checks
+pnpm verify:self-x402  # Zero-key + signed @selfxyz/agent-sdk Self x402 verification
+pnpm test              # 68/68 Vitest unit, SDK parity, HTTP route Self+x402, lock & DB Sybil tests
 pnpm test:contracts    # 10/10 Foundry unit, 256-run fuzz & 2,048-call solvency invariants
 ```
